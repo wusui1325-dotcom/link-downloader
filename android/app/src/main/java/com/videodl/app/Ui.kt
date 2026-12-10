@@ -124,9 +124,9 @@ private fun roundedTri(pts: List<Offset>, radius: Float): Path {
 fun LIcon(icon: ImageVector, tint: Color = P.text2, size: Dp = 20.dp, modifier: Modifier = Modifier) =
     Icon(icon, null, tint = tint, modifier = modifier.size(size))
 
-/** 白底（深色模式深灰）圆角卡片 + 细边框 */
+/** 白底（深色模式深灰）圆角卡片 + 细边框（更紧凑的默认内边距，提高屏幕利用率） */
 @Composable
-fun CardBox(modifier: Modifier = Modifier, radius: Dp = 16.dp, padding: Dp = 14.dp, content: @Composable ColumnScope.() -> Unit) {
+fun CardBox(modifier: Modifier = Modifier, radius: Dp = 14.dp, padding: Dp = 11.dp, content: @Composable ColumnScope.() -> Unit) {
     Surface(shape = RoundedCornerShape(radius), color = P.surface, border = BorderStroke(1.dp, P.border),
         modifier = modifier.fillMaxWidth()) { Column(Modifier.padding(padding), content = content) }
 }
@@ -134,33 +134,33 @@ fun CardBox(modifier: Modifier = Modifier, radius: Dp = 16.dp, padding: Dp = 14.
 /** 平台标签：彩色小圆点 + 平台名 */
 @Composable
 fun PlatformTag(name: String) {
-    Row(Modifier.clip(CircleShape).border(1.dp, P.borderStrong, CircleShape).padding(horizontal = 8.dp, vertical = 2.dp),
+    Row(Modifier.clip(CircleShape).border(1.dp, P.borderStrong, CircleShape).padding(horizontal = 7.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(6.dp).clip(CircleShape).background(PlatformColors[name] ?: P.text3))
-        Spacer(Modifier.width(5.dp))
-        Text(name.ifEmpty { "网页" }, fontSize = 12.sp, color = P.text2, maxLines = 1)
+        Spacer(Modifier.width(4.dp))
+        Text(name.ifEmpty { "Web" }, fontSize = 11.sp, color = P.text2, maxLines = 1)
     }
 }
 
 @Composable
 fun Tag(text: String, bg: Color, fg: Color, onClick: (() -> Unit)? = null) {
-    Text(text, color = fg, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+    Text(text, color = fg, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
         modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(bg)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(horizontal = 7.dp, vertical = 2.dp))
+            .padding(horizontal = 6.dp, vertical = 2.dp))
 }
 
-/** 主按钮：黑底白字胶囊（深色模式反过来），像 Claude 的「新建会话」 */
+/** 主按钮：黑底白字胶囊（深色模式反过来） */
 @Composable
 fun PrimaryButton(text: String, modifier: Modifier = Modifier, icon: ImageVector? = null, enabled: Boolean = true,
                   color: Color? = null, onClick: () -> Unit) {
     val bg = color ?: if (enabled) P.primary else P.primaryOff
     Row(modifier.clip(CircleShape).background(bg).clickable(enabled = enabled, onClick = onClick)
-        .padding(horizontal = 16.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically,
+        .padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center) {
-        if (icon != null) { LIcon(icon, P.onPrimary, 17.dp); Spacer(Modifier.width(6.dp)) }
+        if (icon != null) { LIcon(icon, if (color != null) Color.White else P.onPrimary, 16.dp); Spacer(Modifier.width(5.dp)) }
         Text(text, color = if (color != null) Color.White else P.onPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
-            maxLines = 1)
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -169,15 +169,15 @@ fun PrimaryButton(text: String, modifier: Modifier = Modifier, icon: ImageVector
 fun OutlineButton(text: String, modifier: Modifier = Modifier, icon: ImageVector? = null, color: Color = P.text,
                   onClick: () -> Unit) {
     Row(modifier.clip(CircleShape).border(1.dp, P.borderStrong, CircleShape).clickable(onClick = onClick)
-        .padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (icon != null) { LIcon(icon, color, 16.dp); Spacer(Modifier.width(5.dp)) }
-        Text(text, color = color, fontSize = 14.sp, maxLines = 1)
+        .padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (icon != null) { LIcon(icon, color, 15.dp); Spacer(Modifier.width(5.dp)) }
+        Text(text, color = color, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
 /** 圆形图标按钮：ghost（透明）/ outline（细边框）/ primary（黑）/ accent（陶土橙） */
 @Composable
-fun RoundIcon(icon: ImageVector, onClick: () -> Unit, style: String = "ghost", size: Dp = 40.dp, iconSize: Dp = 20.dp,
+fun RoundIcon(icon: ImageVector, onClick: () -> Unit, style: String = "ghost", size: Dp = 38.dp, iconSize: Dp = 19.dp,
               tint: Color? = null, enabled: Boolean = true, modifier: Modifier = Modifier) {
     val bg = when (style) {
         "primary" -> if (enabled) P.primary else P.primaryOff
@@ -236,13 +236,23 @@ fun Avatar(text: String, size: Dp = 36.dp, color: Color = P.accent, image: Image
     }
 }
 
-/** 页面顶栏：返回 + 居中标题 + 右侧操作（Claude 手机版设置页的样子） */
+/** 页面顶栏（更紧凑的 48dp 高度，提升内容可视面积） */
 @Composable
-fun TopBar(title: String, onBack: () -> Unit, actions: @Composable RowScope.() -> Unit = {}) {
-    Box(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 6.dp)) {
-        RoundIcon(LineIcons.ArrowLeft, onBack, size = 44.dp, iconSize = 22.dp, tint = P.text,
-            modifier = Modifier.align(Alignment.CenterStart))
-        Text(title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = P.text, modifier = Modifier.align(Alignment.Center))
+fun TopBar(title: String, onBack: (() -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {}) {
+    Box(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 6.dp)) {
+        if (onBack != null) {
+            RoundIcon(LineIcons.ArrowLeft, onBack, size = 40.dp, iconSize = 21.dp, tint = P.text,
+                modifier = Modifier.align(Alignment.CenterStart))
+        }
+        Text(
+            title,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = P.text,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.align(Alignment.Center).padding(horizontal = 48.dp),
+        )
         Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically, content = actions)
     }
 }
@@ -251,8 +261,9 @@ fun TopBar(title: String, onBack: () -> Unit, actions: @Composable RowScope.() -
 @Composable
 fun SettingsGroup(title: String? = null, content: @Composable ColumnScope.() -> Unit) {
     Column {
-        if (title != null) Text(title, fontSize = 13.sp, color = P.text3, modifier = Modifier.padding(start = 6.dp, bottom = 6.dp))
-        Surface(shape = RoundedCornerShape(18.dp), color = P.surface, border = BorderStroke(1.dp, P.border)) {
+        if (title != null) Text(title, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = P.text3,
+            modifier = Modifier.padding(start = 6.dp, bottom = 5.dp))
+        Surface(shape = RoundedCornerShape(16.dp), color = P.surface, border = BorderStroke(1.dp, P.border)) {
             Column(content = content)
         }
     }
@@ -262,9 +273,7 @@ fun SettingsGroup(title: String? = null, content: @Composable ColumnScope.() -> 
 val LocalShowTips = compositionLocalOf { true }
 
 /**
- * 设置页的一行。[subtitle] 是标题下面的小字：
- * 默认当作状态（已登录、当前版本、已开启……），一直显示；[subtitleIsTip] = true 表示它只是解释这个功能是做什么的，
- * 关掉「显示功能说明」后不显示。
+ * 设置页的一行（更紧凑的垂直留白，一屏可展示更多选项）。
  */
 @Composable
 fun SettingsRow(icon: ImageVector?, title: String, subtitle: String? = null, subtitleColor: Color? = null,
@@ -274,13 +283,11 @@ fun SettingsRow(icon: ImageVector?, title: String, subtitle: String? = null, sub
     val subtitle = if (subtitleIsTip && !LocalShowTips.current) null else subtitle
     Column {
         Row(Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(horizontal = 16.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (icon != null) { LIcon(icon, P.text, 22.dp); Spacer(Modifier.width(14.dp)) }
-            // 右边的控件太宽（如「兼容 / 体积 / 画质」），或者手机屏幕窄、系统字体调大时，文字会被挤成一列竖字：
-            // 文字区不到整行的 55% 时，把控件放到文字下面
+            .padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (icon != null) { LIcon(icon, P.text, 20.dp); Spacer(Modifier.width(12.dp)) }
             Layout(modifier = Modifier.weight(1f), content = {
                 Column {
-                    Text(title, fontSize = 16.sp, color = P.text)
+                    Text(title, fontSize = 15.sp, color = P.text)
                     if (!subtitle.isNullOrEmpty()) Text(subtitle, fontSize = 12.sp, color = subtitleColor ?: P.text3, lineHeight = 16.sp)
                 }
                 Box { trailing?.invoke() }
@@ -304,7 +311,7 @@ fun SettingsRow(icon: ImageVector?, title: String, subtitle: String? = null, sub
                 }
             }
         }
-        if (divider) Box(Modifier.padding(start = if (icon != null) 52.dp else 16.dp).fillMaxWidth().height(1.dp).background(P.border))
+        if (divider) Box(Modifier.padding(start = if (icon != null) 46.dp else 14.dp).fillMaxWidth().height(1.dp).background(P.border))
     }
 }
 
@@ -320,11 +327,12 @@ fun ToastHost(message: String, seq: Int, bottom: Dp) {
         kotlinx.coroutines.delay(2400L + minOf(2400L, shown.length * 40L))
         visible = false
     }
-    Box(Modifier.fillMaxSize().padding(bottom = bottom, start = 24.dp, end = 24.dp), contentAlignment = Alignment.BottomCenter) {
+    Box(Modifier.fillMaxSize().padding(bottom = bottom, start = 20.dp, end = 20.dp), contentAlignment = Alignment.BottomCenter) {
         AnimatedVisibility(visible, enter = fadeIn() + slideInVertically { it / 3 }, exit = fadeOut() + slideOutVertically { it / 3 }) {
-            Row(Modifier.clip(RoundedCornerShape(14.dp)).background(P.tooltip).padding(horizontal = 16.dp, vertical = 11.dp),
+            Row(Modifier.clip(RoundedCornerShape(14.dp)).background(P.tooltip).padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                val err = listOf("失败", "错误", "没有", "无法", "不能").any { it in shown }
+                val lower = shown.lowercase()
+                val err = listOf("失败", "失敗", "错误", "錯誤", "没有", "沒有", "无法", "無法", "不能", "fail", "error").any { it in lower }
                 LIcon(if (err) LineIcons.Alert else LineIcons.CheckCircle,
                     if (err) (if (P.dark) LightPalette.err else Color(0xFFF08C78)) else (if (P.dark) LightPalette.ok else Color(0xFFA7C785)), 18.dp)
                 Spacer(Modifier.width(10.dp))

@@ -29,6 +29,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -46,6 +50,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -67,7 +73,7 @@ class MainActivity : ComponentActivity() {
     private val vm: MainViewModel by viewModels()
 
     private val askNotify = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (!granted) vm.toast("没有通知权限：下载照常进行，但通知栏看不到进度")
+        if (!granted) vm.toast(I18n.t("toast_no_notify"))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -117,7 +123,7 @@ class MainActivity : ComponentActivity() {
 fun openUri(ctx: Context, uri: Uri, mime: String, vm: MainViewModel) {
     runCatching {
         ctx.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
-    }.onFailure { vm.toast("没有能打开这个文件的应用") }
+    }.onFailure { vm.toast(I18n.t("toast_no_opener")) }
 }
 
 /** 12345 → 1.2万 */
@@ -144,10 +150,10 @@ private fun fmtTime(ts: Double): String = SimpleDateFormat("MM-dd HH:mm", Locale
 private fun fmtAgo(ts: Double): String {
     val d = System.currentTimeMillis() / 1000.0 - ts
     return when {
-        d < 60 -> "刚刚"
-        d < 3600 -> "${(d / 60).toInt()} 分钟前"
-        d < 86400 -> "${(d / 3600).toInt()} 小时前"
-        d < 7 * 86400 -> "${(d / 86400).toInt()} 天前"
+        d < 60 -> I18n.t("time_just_now")
+        d < 3600 -> I18n.t("time_min_ago", (d / 60).toInt())
+        d < 86400 -> I18n.t("time_hour_ago", (d / 3600).toInt())
+        d < 7 * 86400 -> I18n.t("time_day_ago", (d / 86400).toInt())
         else -> fmtTime(ts).substring(0, 5)
     }
 }
@@ -167,10 +173,22 @@ fun App(vm: MainViewModel, activity: ComponentActivity) {
                     else SystemBarStyle.light(AColor.TRANSPARENT, AColor.TRANSPARENT)
         activity.enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
     }
-    VdTheme(vm.themeMode, vm.darkOled, vm.fontScale / 100f) { CompositionLocalProvider(LocalShowTips provides vm.showTips) {
+    VdTheme(vm.themeMode, vm.darkOled, vm.fontScale / 100f) {
+        ProvideAdaptive {
+        val adaptive = LocalAdaptive.current
+        val layoutDir = if (I18n.isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
+        CompositionLocalProvider(
+            LocalShowTips provides vm.showTips,
+            LocalLayoutDirection provides layoutDir,
+        ) {
+        if (vm.showOnboarding) {
+            OnboardingWizard(vm, onFinish = { vm.completeOnboarding() })
+            return@CompositionLocalProvider
+        }
         var page by rememberSaveable { mutableStateOf("home") }
         LaunchedEffect(vm.homeRequest) { if (vm.homeRequest > 0) page = "home" }
         val drawer = rememberDrawerState(DrawerValue.Closed)
+        var tabletSidebarOpen by rememberSaveable { mutableStateOf(true) }
         val scope = rememberCoroutineScope()
         val focus = remember { FocusRequester() }
         fun go(p: String) {
@@ -180,37 +198,86 @@ fun App(vm: MainViewModel, activity: ComponentActivity) {
         }
         val goHome = { go("home") }
         val openSection = { id: Long -> vm.showSection(id); go("history") }
+        val onNewLink = {
+            vm.newSession()
+            go("home")
+            runCatching { focus.requestFocus() }
+            Unit
+        }
         // 选头像图片：系统照片选择器，不需要存储权限
         val pickAvatar = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
             if (uri != null) vm.openAvatarImage(uri)
         }
         val chooseAvatar = { pickAvatar.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
-        BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
-        BackHandler(enabled = page != "home" && !drawer.isOpen) { page = "home" }
+        BackHandler(enabled = !adaptive.isTablet && drawer.isOpen) { scope.launch { drawer.close() } }
+        BackHandler(enabled = page != "home" && (adaptive.isTablet || !drawer.isOpen)) { page = "home" }
 
-        ModalNavigationDrawer(
-            drawerState = drawer,
-            gesturesEnabled = page == "home" || drawer.isOpen,
-            scrimColor = Color.Transparent,         // 侧边栏占满整个屏幕，不需要遮罩
-            drawerContent = {
-                ScaledText(vm.sideFontScale / 100f) { Drawer(vm, page, onNavigate = ::go, onNew = {
-                    vm.newSession()          // 像 Claude 的「新建」：回到首页
-                    go("home")
-                    runCatching { focus.requestFocus() }
-                }, onSection = openSection, goHome = goHome) }
-            },
-        ) {
+        val mainContent: @Composable () -> Unit = {
             Box(Modifier.fillMaxSize().background(P.bg)) {
                 when (page) {
                     "tasks" -> TasksScreen(vm) { page = "home" }
                     "history" -> HistoryScreen(vm, { page = "home" }, goHome)
                     "search" -> SearchScreen(vm, { page = "home" }, openSection, goHome)
                     "settings" -> SettingsScreen(vm, chooseAvatar) { page = "home" }
-                    else -> HomeScreen(vm, focus, openDrawer = { scope.launch { drawer.open() } }, goTasks = { go("tasks") })
+                    else -> HomeScreen(
+                        vm = vm,
+                        focus = focus,
+                        openDrawer = {
+                            if (adaptive.isTablet) tabletSidebarOpen = !tabletSidebarOpen
+                            else scope.launch { drawer.open() }
+                        },
+                        goTasks = { go("tasks") },
+                    )
                 }
                 Box(Modifier.navigationBarsPadding().imePadding()) {
-                    ToastHost(vm.message, vm.toastSeq, bottom = if (page == "home") 130.dp else 32.dp)
+                    ToastHost(vm.message, vm.toastSeq, bottom = if (page == "home") 116.dp else 28.dp)
                 }
+            }
+        }
+
+        if (adaptive.isTablet) {
+            // Android 平板 / 折叠屏双栏常驻布局：展开侧边栏或精简导航栏 + 右侧主内容区
+            Row(Modifier.fillMaxSize().background(P.bg)) {
+                val showFullSidebar = if (adaptive.isExpanded) tabletSidebarOpen else !tabletSidebarOpen
+                if (showFullSidebar) {
+                    Box(Modifier.width(adaptive.sidebarWidth).fillMaxHeight()) {
+                        ScaledText(vm.sideFontScale / 100f) {
+                            Drawer(
+                                vm = vm,
+                                page = page,
+                                onNavigate = ::go,
+                                onNew = onNewLink,
+                                onSection = openSection,
+                                goHome = goHome,
+                                isPermanent = true,
+                                onCollapse = { tabletSidebarOpen = !tabletSidebarOpen },
+                            )
+                        }
+                    }
+                } else {
+                    TabletNavRail(
+                        vm = vm,
+                        page = page,
+                        onNavigate = ::go,
+                        onNew = onNewLink,
+                        onExpandSidebar = { tabletSidebarOpen = !tabletSidebarOpen },
+                    )
+                }
+                Box(Modifier.width(1.dp).fillMaxHeight().background(P.border))
+                Box(Modifier.weight(1f).fillMaxHeight()) { mainContent() }
+            }
+        } else {
+            ModalNavigationDrawer(
+                drawerState = drawer,
+                gesturesEnabled = page == "home" || drawer.isOpen,
+                scrimColor = Color.Transparent,
+                drawerContent = {
+                    ScaledText(vm.sideFontScale / 100f) {
+                        Drawer(vm, page, onNavigate = ::go, onNew = onNewLink, onSection = openSection, goHome = goHome)
+                    }
+                },
+            ) {
+                mainContent()
             }
         }
         vm.avatarEdit?.let { AvatarEditorScreen(it, onCancel = { vm.avatarEdit = null }, onPickOther = chooseAvatar,
@@ -233,63 +300,95 @@ fun App(vm: MainViewModel, activity: ComponentActivity) {
         vm.tg.login?.let { TgLoginDialog(it, vm) }
         vm.tg.picker?.let { TgPickerDialog(it, vm) }
         vm.pan.captcha?.let { PanCaptchaDialog(it, vm) }
-    } }
+        if (vm.showLanguagePicker) LanguagePickerDialog(vm.languageCode, onSelect = vm::changeLanguage,
+            onDismiss = { vm.showLanguagePicker = false })
+    } } }
 }
 
 // ================================================================ 侧边栏（像 Claude 手机版：打开时占满整个屏幕）
 
 @Composable
 private fun Drawer(vm: MainViewModel, page: String, onNavigate: (String) -> Unit, onNew: () -> Unit,
-                   onSection: (Long) -> Unit, goHome: () -> Unit) {
-    Surface(color = P.bg, modifier = Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 14.dp)) {
-            Row(Modifier.fillMaxWidth().height(72.dp).padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Spark(26.dp)
-                Spacer(Modifier.width(10.dp))
-                Text("链接解析下载器", fontFamily = Serif, fontSize = 26.sp, color = P.text, maxLines = 1, modifier = Modifier.weight(1f))
-                RoundIcon(LineIcons.Search, { onNavigate("search") }, size = 46.dp, iconSize = 24.dp, tint = P.text)
+                   onSection: (Long) -> Unit, goHome: () -> Unit, isPermanent: Boolean = false,
+                   onCollapse: (() -> Unit)? = null) {
+    var expandVideo by rememberSaveable { mutableStateOf(true) }
+    var expandPan by rememberSaveable { mutableStateOf(true) }
+    var expandRecent by rememberSaveable { mutableStateOf(true) }
+    Surface(color = if (isPermanent) P.sidebar else P.bg, modifier = Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 10.dp)) {
+            Row(Modifier.fillMaxWidth().height(54.dp).padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Spark(22.dp)
+                Spacer(Modifier.width(8.dp))
+                Text(S("app_name"), fontFamily = Serif, fontSize = if (isPermanent) 20.sp else 23.sp, color = P.text,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                RoundIcon(LineIcons.Search, { onNavigate("search") }, size = 38.dp, iconSize = 20.dp, tint = P.text)
+                if (isPermanent && onCollapse != null) {
+                    RoundIcon(LineIcons.Sidebar, onCollapse, size = 38.dp, iconSize = 19.dp, tint = P.text2)
+                }
             }
             LazyColumn(Modifier.weight(1f)) {
                 item {
                     val active = vm.tasks.count { it.active } + PanEngine.activeCount
-                    DrawerItem(LineIcons.Download, "下载", page == "tasks", if (active > 0) "$active" else "") { onNavigate("tasks") }
-                    DrawerItem(LineIcons.Clock, "历史记录", page == "history" && vm.historySection < 0 && vm.historyMode == "parses") {
+                    if (isPermanent) {
+                        DrawerItem(LineIcons.Home, S("nav_home"), page == "home") { onNavigate("home") }
+                    }
+                    DrawerItem(LineIcons.Download, S("nav_downloads"), page == "tasks", if (active > 0) "$active" else "") { onNavigate("tasks") }
+                    DrawerItem(LineIcons.Clock, S("nav_history"), page == "history" && vm.historySection < 0 && vm.historyMode == "parses") {
                         vm.showSection(-1); onNavigate("history")
                     }
-                    DrawerItem(LineIcons.Settings, "设置", page == "settings") { onNavigate("settings") }
-                    Box(Modifier.padding(vertical = 12.dp).fillMaxWidth().height(1.dp).background(P.border))
+                    DrawerItem(LineIcons.Settings, S("nav_settings"), page == "settings") { onNavigate("settings") }
+                    Box(Modifier.padding(vertical = 8.dp).fillMaxWidth().height(1.dp).background(P.border))
                 }
-                // 视频分区：下载好的视频；网盘分区：网盘分享的解析记录（点开后点一下就重新解析）
-                for ((kind, title) in listOf("video" to "视频分区", "pan" to "网盘分区")) {
+                for ((kind, titleKey) in listOf("video" to "nav_video_sections", "pan" to "nav_pan_sections")) {
+                    val expanded = if (kind == "video") expandVideo else expandPan
                     item(key = "head-$kind") {
-                        Row(Modifier.padding(start = 10.dp, top = if (kind == "pan") 12.dp else 0.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = P.text3, modifier = Modifier.weight(1f))
-                            RoundIcon(LineIcons.Plus, { vm.sectionEditor = SectionEdit(null, null, kind) }, size = 38.dp, iconSize = 19.dp)
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                                .clickable { if (kind == "video") expandVideo = !expandVideo else expandPan = !expandPan }
+                                .padding(start = 8.dp, top = if (kind == "pan") 6.dp else 0.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            LIcon(if (expanded) LineIcons.ChevronDown else LineIcons.ChevronRight, P.text3, 14.dp)
+                            Spacer(Modifier.width(4.dp))
+                            Text(S(titleKey), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = P.text3, modifier = Modifier.weight(1f))
+                            RoundIcon(LineIcons.Plus, { vm.sectionEditor = SectionEdit(null, null, kind) }, size = 34.dp, iconSize = 17.dp)
                         }
                     }
-                    items(vm.sections.filter { it.kind == kind && !it.hidden }, key = { "s${it.id}" }) { s ->
-                        DrawerItem(LineIcons.named(s.icon), s.name, page == "history" && vm.historySection == s.id,
-                            trailing = if (s.count > 0) "${s.count}" else "",
-                            onLongClick = { vm.sectionEditor = SectionEdit(s, null, s.kind) }) {
-                            onSection(s.id)
+                    if (expanded) {
+                        items(vm.sections.filter { it.kind == kind && !it.hidden }, key = { "s${it.id}" }) { s ->
+                            DrawerItem(LineIcons.named(s.icon), s.name, page == "history" && vm.historySection == s.id,
+                                trailing = if (s.count > 0) "${s.count}" else "",
+                                onLongClick = { vm.sectionEditor = SectionEdit(s, null, s.kind) }) {
+                                onSection(s.id)
+                            }
                         }
                     }
                 }
                 item {
-                    Text("最近下载", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = P.text3,
-                        modifier = Modifier.padding(start = 10.dp, top = 18.dp, bottom = 6.dp))
-                    if (vm.recent.isEmpty() && LocalShowTips.current) Text("下载好的视频会出现在这里", fontSize = 14.sp, color = P.text4,
-                        modifier = Modifier.padding(10.dp))
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                            .clickable { expandRecent = !expandRecent }
+                            .padding(start = 8.dp, top = 10.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        LIcon(if (expandRecent) LineIcons.ChevronDown else LineIcons.ChevronRight, P.text3, 14.dp)
+                        Spacer(Modifier.width(4.dp))
+                        Text(S("nav_recent_downloads"), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = P.text3)
+                    }
+                    if (expandRecent && vm.recent.isEmpty() && LocalShowTips.current) Text(S("nav_recent_empty"), fontSize = 13.sp, color = P.text4,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
                 }
-                items(vm.recent, key = { "r${it.id}" }) { h -> RecentRow(h, vm, goHome) }
+                if (expandRecent) {
+                    items(vm.recent, key = { "r${it.id}" }) { h -> RecentRow(h, vm, goHome) }
+                }
             }
-            Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 val b = vm.bili
                 Box(Modifier.clip(CircleShape).clickable { onNavigate("settings") }) {
-                    Avatar(if (b?.loggedIn == true) b.name else vm.nickname, 44.dp, image = vm.avatar)
+                    Avatar(if (b?.loggedIn == true) b.name else vm.nickname, 38.dp, image = vm.avatar)
                 }
                 Spacer(Modifier.weight(1f))
-                PrimaryButton("解析新链接", icon = LineIcons.Plus, onClick = onNew)
+                PrimaryButton(S("nav_new_parse"), icon = LineIcons.Plus, onClick = onNew)
             }
         }
     }
@@ -299,15 +398,15 @@ private fun Drawer(vm: MainViewModel, page: String, onNavigate: (String) -> Unit
 @Composable
 private fun DrawerItem(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String, selected: Boolean,
                        badge: String = "", trailing: String = "", onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (selected) P.selected else Color.Transparent)
-        .combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(horizontal = 10.dp, vertical = 13.dp),
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(if (selected) P.selected else Color.Transparent)
+        .combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(horizontal = 10.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        LIcon(icon, P.text, 22.dp)
-        Spacer(Modifier.width(16.dp))
-        Text(text, fontSize = 17.sp, color = P.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        if (badge.isNotEmpty()) Text(badge, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.clip(CircleShape).background(P.brand).padding(horizontal = 8.dp, vertical = 1.dp))
-        else if (trailing.isNotEmpty()) Text(trailing, color = P.text4, fontSize = 14.sp)
+        LIcon(icon, P.text, 20.dp)
+        Spacer(Modifier.width(12.dp))
+        Text(text, fontSize = 15.sp, color = P.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        if (badge.isNotEmpty()) Text(badge, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.clip(CircleShape).background(P.brand).padding(horizontal = 7.dp, vertical = 1.dp))
+        else if (trailing.isNotEmpty()) Text(trailing, color = P.text4, fontSize = 13.sp)
     }
 }
 
@@ -318,13 +417,13 @@ private fun RecentRow(h: HistoryRecord, vm: MainViewModel, goHome: () -> Unit) {
     val ctx = LocalContext.current
     var menu by remember { mutableStateOf(false) }
     Box {
-        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
                 .combinedClickable(onClick = { openRecord(ctx, h, vm) }, onLongClick = { menu = true })
-                .padding(horizontal = 10.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(h.title, fontSize = 15.sp, color = if (h.exists) P.text else P.text3, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                .padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(h.title, fontSize = 14.sp, color = if (h.exists) P.text else P.text3, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f))
             vm.cloud.status("rec:${h.id}")?.takeIf { it.first != "已传到云盘" }?.let { (t, col) ->
-                Text("  " + t.removePrefix("云盘 "), fontSize = 12.sp, color = col, maxLines = 1)
+                Text("  " + t.removePrefix("云盘 "), fontSize = 11.sp, color = col, maxLines = 1)
             }
         }
         RecordMenu(h, vm, menu, { menu = false }, goHome)
@@ -363,28 +462,33 @@ private fun RecordMenu(h: HistoryRecord, vm: MainViewModel, expanded: Boolean, o
 
 @Composable
 private fun HomeScreen(vm: MainViewModel, focus: FocusRequester, openDrawer: () -> Unit, goTasks: () -> Unit) {
+    val adaptive = LocalAdaptive.current
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
-        Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            RoundIcon(LineIcons.Menu, openDrawer, size = 46.dp, iconSize = 26.dp, tint = P.text)
+        Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (!adaptive.isTablet) {
+                RoundIcon(LineIcons.Menu, openDrawer, size = 42.dp, iconSize = 23.dp, tint = P.text)
+            } else {
+                Spacer(Modifier.width(8.dp))
+            }
             Spacer(Modifier.weight(1f))
+            RoundIcon(LineIcons.Globe, { vm.showLanguagePicker = true }, size = 40.dp, iconSize = 20.dp, tint = P.text2)
             val active = vm.tasks.count { it.active } + PanEngine.activeCount
             Box {
-                RoundIcon(LineIcons.Download, goTasks, size = 46.dp, iconSize = 24.dp, tint = P.text)
+                RoundIcon(LineIcons.Download, goTasks, size = 42.dp, iconSize = 22.dp, tint = P.text)
                 if (active > 0) Text("$active", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 4.dp).clip(CircleShape)
+                    modifier = Modifier.align(Alignment.TopEnd).padding(top = 5.dp, end = 3.dp).clip(CircleShape)
                         .background(P.brand).widthIn(min = 16.dp).padding(horizontal = 4.dp))
             }
         }
-        // 有新版本：不弹窗打断，只在这里放一条小提示，点开才显示更新窗口
         vm.appBanner?.let { rel ->
-            Row(Modifier.padding(horizontal = 14.dp, vertical = 2.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                .background(P.tintAccent).clickable { vm.showAppUpdate = true }.padding(start = 14.dp, end = 4.dp),
+            Row(Modifier.padding(horizontal = adaptive.horizontalPad, vertical = 2.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                .background(P.tintAccent).clickable { vm.showAppUpdate = true }.padding(start = 12.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Spark(16.dp)
+                Spark(15.dp)
                 Spacer(Modifier.width(8.dp))
-                Text("新版本 ${rel.version} · 查看", fontSize = 14.sp, color = P.accent, modifier = Modifier.weight(1f))
-                RoundIcon(LineIcons.X, { vm.appBannerHidden = true }, size = 38.dp, iconSize = 16.dp, tint = P.accent)
+                Text(S("home_new_version", rel.version), fontSize = 13.sp, color = P.accent, modifier = Modifier.weight(1f))
+                RoundIcon(LineIcons.X, { vm.appBannerHidden = true }, size = 34.dp, iconSize = 15.dp, tint = P.accent)
             }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -394,61 +498,111 @@ private fun HomeScreen(vm: MainViewModel, focus: FocusRequester, openDrawer: () 
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun EmptyHome(vm: MainViewModel) {
-    Column(Modifier.fillMaxSize().padding(horizontal = 28.dp), verticalArrangement = Arrangement.Center,
+    val ctx = LocalContext.current
+    val adaptive = LocalAdaptive.current
+    val pickTorrent = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let { vm.openTorrentFile(it) }
+    }
+    Column(Modifier.fillMaxSize().padding(horizontal = if (adaptive.isTablet) 36.dp else 20.dp), verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally) {
-        Spark(46.dp, busy = !vm.ready)       // 首次启动准备解析引擎时，星芒在「思考」
-        Spacer(Modifier.height(18.dp))
-        Text(vm.greeting, fontFamily = Serif, fontSize = 30.sp, lineHeight = 40.sp, color = P.text, textAlign = TextAlign.Center)
+        Spark(if (adaptive.isTablet) 48.dp else 42.dp, busy = !vm.ready)
+        Spacer(Modifier.height(14.dp))
+        Text(vm.greeting, fontFamily = Serif, fontSize = if (adaptive.isTablet) 32.sp else 27.sp,
+            lineHeight = if (adaptive.isTablet) 42.sp else 36.sp, color = P.text, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(16.dp))
+        // 紧凑快捷操作条，充分利用首页空间
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.widthIn(max = 560.dp),
+        ) {
+            OutlineButton(S("quick_paste"), icon = LineIcons.Clipboard) {
+                val clip = clipboardText(ctx)
+                if (clip.isBlank()) vm.toast(I18n.t("toast_clip_empty")) else vm.submit(clip)
+            }
+            OutlineButton(S("quick_torrent"), icon = LineIcons.Magnet) {
+                pickTorrent.launch(arrayOf("application/x-bittorrent", "application/octet-stream", "*/*"))
+            }
+            OutlineButton(S("quick_telegram"), icon = LineIcons.BrandTelegram) {
+                vm.tg.openPicker()
+            }
+        }
         val n = vm.items.size + vm.pan.shares.size + vm.tg.shares.size
         if (vm.fresh && n > 0) {
-            Spacer(Modifier.height(22.dp))
-            OutlineButton("回到刚才的 $n 个解析结果", icon = LineIcons.List) { vm.backToResults() }
+            Spacer(Modifier.height(14.dp))
+            OutlineButton(S("home_back_results", n), icon = LineIcons.List, color = P.accent) { vm.backToResults() }
         }
-        Spacer(Modifier.height(60.dp))
+        Spacer(Modifier.height(24.dp))
     }
 }
 
 @Composable
 private fun ResultList(vm: MainViewModel) {
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 2.dp, bottom = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp)) {
-                val ok = vm.items.count { it.state == "ok" }
-                val shares = vm.pan.shares
-                val channels = vm.tg.shares
-                val busy = vm.items.count { it.state == "parsing" } + shares.count { it.state == "opening" } +
-                    channels.count { it.state == "opening" }
-                Column(Modifier.weight(1f)) {
-                    Text("解析结果", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = P.text)
-                    val lists = vm.items.count { it.state == "list" }
-                    val videos = vm.items.size - lists
-                    Text(listOfNotNull(if (videos > 0) "$ok / $videos 个视频" else null,
-                        if (lists > 0) "$lists 个列表" else null,
-                        shares.count { it.provider != "torrent" }.let { n -> if (n > 0) "$n 个网盘分享" else null },
-                        shares.count { it.provider == "torrent" }.let { n -> if (n > 0) "$n 个种子" else null },
-                        if (channels.isNotEmpty()) "${channels.size} 个 Telegram 频道" else null).joinToString(" · ") +
-                        if (busy > 0) " · 正在解析 $busy 个" else "", fontSize = 12.sp, color = P.text3)
-                }
-                RoundIcon(LineIcons.Trash, { vm.clearItems() }, size = 38.dp, iconSize = 19.dp)
-                Spacer(Modifier.width(4.dp))
-                PrimaryButton("全部下载", icon = LineIcons.Download, enabled = ok > 0 || shares.any { it.state == "list" } ||
-                    channels.any { it.state == "list" }) { vm.downloadAll() }
+    val adaptive = LocalAdaptive.current
+    val header: @Composable () -> Unit = {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp)) {
+            val ok = vm.items.count { it.state == "ok" }
+            val shares = vm.pan.shares
+            val channels = vm.tg.shares
+            val busy = vm.items.count { it.state == "parsing" } + shares.count { it.state == "opening" } +
+                channels.count { it.state == "opening" }
+            Column(Modifier.weight(1f)) {
+                Text(S("home_results_title"), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = P.text)
+                val lists = vm.items.count { it.state == "list" }
+                val videos = vm.items.size - lists
+                Text(listOfNotNull(if (videos > 0) S("res_videos", ok, videos) else null,
+                    if (lists > 0) S("res_lists", lists) else null,
+                    shares.count { it.provider != "torrent" }.let { n -> if (n > 0) S("res_pan_shares", n) else null },
+                    shares.count { it.provider == "torrent" }.let { n -> if (n > 0) S("res_torrents", n) else null },
+                    if (channels.isNotEmpty()) S("res_tg_channels", channels.size) else null).joinToString(" · ") +
+                    if (busy > 0) " · " + S("res_parsing_count", busy) else "", fontSize = 12.sp, color = P.text3)
+            }
+            RoundIcon(LineIcons.Trash, { vm.clearItems() }, size = 36.dp, iconSize = 18.dp)
+            Spacer(Modifier.width(4.dp))
+            PrimaryButton(S("action_download_all"), icon = LineIcons.Download, enabled = ok > 0 || shares.any { it.state == "list" } ||
+                channels.any { it.state == "list" }) { vm.downloadAll() }
+        }
+    }
+
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val cols = adaptive.gridColumns(maxWidth)
+        if (cols >= 2) {
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(cols),
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = adaptive.horizontalPad, end = adaptive.horizontalPad, top = 2.dp, bottom = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                item(span = { GridItemSpan(maxLineSpan) }) { header() }
+                gridItems(vm.tg.shares, key = { "t${it.seq}" }) { TgShareCard(it, vm) }
+                gridItems(vm.pan.shares, key = { "p${it.seq}" }) { PanShareCard(it, vm) }
+                gridItems(vm.items, key = { "v${it.id}" }) { VideoCard(it, vm) }
+            }
+        } else {
+            LazyColumn(
+                Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 2.dp, bottom = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                item { header() }
+                items(vm.tg.shares, key = { "t${it.seq}" }) { TgShareCard(it, vm) }
+                items(vm.pan.shares, key = { "p${it.seq}" }) { PanShareCard(it, vm) }
+                items(vm.items, key = { "v${it.id}" }) { VideoCard(it, vm) }
             }
         }
-        items(vm.tg.shares, key = { "t${it.seq}" }) { TgShareCard(it, vm) }
-        items(vm.pan.shares, key = { "p${it.seq}" }) { PanShareCard(it, vm) }
-        items(vm.items, key = { "v${it.id}" }) { VideoCard(it, vm) }
     }
 }
 
-/** Claude 式输入框：圆角大框，左下「+」和选项胶囊，右下黑色按钮（空着时一键粘贴解析，有字时变成橙色发送箭头）。 */
+/** Claude 式紧凑输入框：平板居中限宽，手机紧凑留白。 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun Composer(vm: MainViewModel, focus: FocusRequester) {
     val ctx = LocalContext.current
+    val adaptive = LocalAdaptive.current
     val keyboard = LocalSoftwareKeyboardController.current
     var text by rememberSaveable { mutableStateOf("") }
     var plusMenu by remember { mutableStateOf(false) }
@@ -458,60 +612,71 @@ private fun Composer(vm: MainViewModel, focus: FocusRequester) {
     }
     fun pasteAndParse() {
         val clip = clipboardText(ctx)
-        if (clip.isBlank()) vm.toast("剪贴板里没有文字，先去 App 里复制链接") else vm.submit(clip)
+        if (clip.isBlank()) vm.toast(I18n.t("toast_clip_empty")) else vm.submit(clip)
     }
-    Surface(shape = RoundedCornerShape(26.dp), color = P.surface, border = BorderStroke(1.dp, P.border), shadowElevation = 3.dp,
-        modifier = Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 8.dp)) {
-        Column(Modifier.padding(start = 16.dp, end = 10.dp, top = 14.dp, bottom = 10.dp)) {
-            BasicTextField(value = text, onValueChange = { text = it }, maxLines = 5,
-                textStyle = TextStyle(fontFamily = Sans, fontSize = 16.sp, color = P.text, lineHeight = 22.sp), cursorBrush = SolidColor(P.accent),
-                modifier = Modifier.fillMaxWidth().focusRequester(focus),
-                decorationBox = { inner ->
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Surface(
+            shape = RoundedCornerShape(22.dp),
+            color = P.surface,
+            border = BorderStroke(1.dp, P.border),
+            shadowElevation = 2.dp,
+            modifier = Modifier
+                .then(if (adaptive.isTablet) Modifier.widthIn(max = adaptive.composerMaxWidth) else Modifier)
+                .fillMaxWidth()
+                .padding(horizontal = adaptive.horizontalPad, vertical = 6.dp),
+        ) {
+            Column(Modifier.padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 8.dp)) {
+                BasicTextField(value = text, onValueChange = { text = it }, maxLines = 4,
+                    textStyle = TextStyle(fontFamily = Sans, fontSize = 15.sp, color = P.text, lineHeight = 21.sp), cursorBrush = SolidColor(P.accent),
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                    decorationBox = { inner ->
+                        Box {
+                            if (text.isEmpty()) Text(S("composer_hint"), fontSize = 15.sp, color = P.text4, maxLines = 1,
+                                overflow = TextOverflow.Ellipsis)
+                            inner()
+                        }
+                    })
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Box {
-                        if (text.isEmpty()) Text("粘贴视频、网盘、磁力或 Telegram 链接…", fontSize = 16.sp, color = P.text4, maxLines = 1,
-                            overflow = TextOverflow.Ellipsis)
-                        inner()
-                    }
-                })
-            Spacer(Modifier.height(12.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box {
-                    RoundIcon(LineIcons.Plus, { plusMenu = true }, style = "outline", size = 38.dp, iconSize = 20.dp)
-                    DropdownMenu(plusMenu, { plusMenu = false }, containerColor = P.surface, shape = RoundedCornerShape(14.dp)) {
-                        MenuItem(LineIcons.Clipboard, "粘贴剪贴板里的链接") { plusMenu = false; pasteAndParse() }
-                        MenuItem(LineIcons.Settings, "下载选项") { plusMenu = false; sheet = true }
-                        MenuItem(LineIcons.Globe, "网站登录信息") { plusMenu = false; vm.showCookieManager = true }
-                        MenuItem(LineIcons.BrandTelegram, "我加入的 Telegram 频道") { plusMenu = false; vm.tg.openPicker() }
-                        if (vm.bili?.loggedIn == true)
-                            MenuItem(LineIcons.BrandBilibili, "我的 B站 收藏夹") { plusMenu = false; vm.openBiliFavorites() }
-                        MenuItem(LineIcons.Magnet, "打开种子文件（.torrent）") {
-                            plusMenu = false
-                            pickTorrent.launch(arrayOf("application/x-bittorrent", "application/octet-stream", "*/*"))
+                        RoundIcon(LineIcons.Plus, { plusMenu = true }, style = "outline", size = 34.dp, iconSize = 18.dp)
+                        DropdownMenu(plusMenu, { plusMenu = false }, containerColor = P.surface, shape = RoundedCornerShape(14.dp)) {
+                            MenuItem(LineIcons.Clipboard, S("composer_paste_link")) { plusMenu = false; pasteAndParse() }
+                            MenuItem(LineIcons.Settings, S("composer_download_options")) { plusMenu = false; sheet = true }
+                            MenuItem(LineIcons.Globe, S("composer_site_login")) { plusMenu = false; vm.showCookieManager = true }
+                            MenuItem(LineIcons.BrandTelegram, S("composer_tg_channels")) { plusMenu = false; vm.tg.openPicker() }
+                            if (vm.bili?.loggedIn == true)
+                                MenuItem(LineIcons.BrandBilibili, S("composer_bili_favs")) { plusMenu = false; vm.openBiliFavorites() }
+                            MenuItem(LineIcons.Magnet, S("composer_open_torrent")) {
+                                plusMenu = false
+                                pickTorrent.launch(arrayOf("application/x-bittorrent", "application/octet-stream", "*/*"))
+                            }
                         }
                     }
+                    Spacer(Modifier.width(8.dp))
+                    val summary = listOfNotNull(if (vm.wantSubs) S("composer_subtitles") else null,
+                        if (vm.wantCover) S("composer_cover") else null,
+                        if (vm.wantDanmaku) S("composer_danmaku") else null).joinToString(" · ").ifEmpty { S("composer_video_only") }
+                    Row(Modifier.clip(CircleShape).background(P.chip).clickable { sheet = true }
+                        .padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(summary, fontSize = 13.sp, color = P.text2, maxLines = 1)
+                        Spacer(Modifier.width(4.dp))
+                        LIcon(LineIcons.ChevronDown, P.text3, 15.dp)
+                    }
+                    Spacer(Modifier.weight(1f))
+                    if (text.isBlank()) RoundIcon(LineIcons.Clipboard, { pasteAndParse() }, style = "primary", size = 36.dp, iconSize = 18.dp)
+                    else RoundIcon(LineIcons.ArrowUp, { vm.submit(text); text = ""; keyboard?.hide() }, style = "accent",
+                        size = 36.dp, iconSize = 19.dp)
                 }
-                Spacer(Modifier.width(8.dp))
-                val summary = listOfNotNull(if (vm.wantSubs) "字幕" else null, if (vm.wantCover) "封面" else null,
-                    if (vm.wantDanmaku) "弹幕版" else null).joinToString(" · ").ifEmpty { "仅视频" }
-                Row(Modifier.clip(CircleShape).background(P.chip).clickable { sheet = true }
-                    .padding(start = 14.dp, end = 10.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(summary, fontSize = 14.sp, color = P.text2, maxLines = 1)
-                    Spacer(Modifier.width(4.dp))
-                    LIcon(LineIcons.ChevronDown, P.text3, 16.dp)
-                }
-                Spacer(Modifier.weight(1f))
-                if (text.isBlank()) RoundIcon(LineIcons.Clipboard, { pasteAndParse() }, style = "primary", size = 40.dp, iconSize = 20.dp)
-                else RoundIcon(LineIcons.ArrowUp, { vm.submit(text); text = ""; keyboard?.hide() }, style = "accent",
-                    size = 40.dp, iconSize = 21.dp)
             }
         }
     }
     if (sheet) ModalBottomSheet(onDismissRequest = { sheet = false }, containerColor = P.bg) {
-        Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 28.dp).verticalScroll(rememberScrollState())) {
-            Text("下载选项", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = P.text,
-                modifier = Modifier.padding(start = 6.dp, bottom = 12.dp))
+        Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 24.dp).verticalScroll(rememberScrollState())) {
+            Text(S("composer_download_options"), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = P.text,
+                modifier = Modifier.padding(start = 6.dp, bottom = 10.dp))
             SettingsGroup { DownloadOptionRows(vm) }
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(12.dp))
             SettingsGroup { BackgroundRows(vm) }
         }
     }
@@ -884,21 +1049,41 @@ private fun TaskLine(task: DownloadTask, vm: MainViewModel) {
 
 @Composable
 private fun TasksScreen(vm: MainViewModel, back: () -> Unit) {
+    val adaptive = LocalAdaptive.current
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-        TopBar("下载", back) {
+        TopBar(S("nav_downloads"), onBack = if (adaptive.isTablet) null else back) {
             if (vm.tasks.any { !it.active } || vm.pan.batches.any { it.state == "done" }) TextButton(onClick = {
                 vm.tasks.filter { !it.active }.forEach { vm.removeTask(it) }
                 vm.pan.clearFinished()
             }) {
-                Text("清除已结束", color = P.text2)
+                Text(S("tasks_clear_finished"), color = P.text2, fontSize = 13.sp)
             }
         }
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (vm.tasks.isEmpty() && vm.pan.batches.isEmpty()) item {
-                EmptyState("还没有下载任务", "在首页粘贴视频、网盘、磁力或 Telegram 链接，点「下载」；下载在后台进行，通知栏显示进度")
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            val cols = adaptive.gridColumns(maxWidth)
+            if (cols >= 2) {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(cols),
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(adaptive.horizontalPad),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (vm.tasks.isEmpty() && vm.pan.batches.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+                        EmptyState(S("tasks_empty_title"), S("tasks_empty_sub"))
+                    }
+                    gridItems(vm.pan.batches.reversed(), key = { "b${it.id}" }) { PanBatchCard(it, vm) }
+                    gridItems(vm.tasks.reversed(), key = { "t${it.id}" }) { TaskCard(it, vm) }
+                }
+            } else {
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (vm.tasks.isEmpty() && vm.pan.batches.isEmpty()) item {
+                        EmptyState(S("tasks_empty_title"), S("tasks_empty_sub"))
+                    }
+                    items(vm.pan.batches.reversed(), key = { "b${it.id}" }) { PanBatchCard(it, vm) }
+                    items(vm.tasks.reversed(), key = { "t${it.id}" }) { TaskCard(it, vm) }
+                }
             }
-            items(vm.pan.batches.reversed(), key = { "b${it.id}" }) { PanBatchCard(it, vm) }
-            items(vm.tasks.reversed(), key = { "t${it.id}" }) { TaskCard(it, vm) }
         }
     }
 }
@@ -1001,20 +1186,20 @@ private fun HistoryScreen(vm: MainViewModel, back: () -> Unit, goHome: () -> Uni
     val downloads = vm.historyMode == "downloads"
     val kind = if (downloads) "" else section?.kind ?: vm.historyKind
     val c = vm.counts
+    val adaptive = LocalAdaptive.current
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
-        TopBar(section?.name ?: if (downloads) "已下载的视频" else "历史记录", back) {
-            if (section != null) RoundIcon(LineIcons.Edit, { vm.sectionEditor = SectionEdit(section, null, section.kind) }, size = 44.dp, iconSize = 21.dp)
+        TopBar(section?.name ?: if (downloads) S("history_downloaded_videos") else S("nav_history"), onBack = if (adaptive.isTablet) null else back) {
+            if (section != null) RoundIcon(LineIcons.Edit, { vm.sectionEditor = SectionEdit(section, null, section.kind) }, size = 40.dp, iconSize = 20.dp)
             else if (if (downloads) vm.history.isNotEmpty() else vm.parses.isNotEmpty())
-                RoundIcon(LineIcons.Trash, { confirmClear = true }, size = 44.dp, iconSize = 21.dp)
+                RoundIcon(LineIcons.Trash, { confirmClear = true }, size = 40.dp, iconSize = 20.dp)
         }
-        SearchField(vm.historySearch, { vm.historySearch = it; vm.loadHistory(it) }, "搜索标题、作者或平台",
-            Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth())
-        // 筛选：全部 / 视频 / 网盘 是解析记录，「已下载的视频」是下载记录；选了网盘或已下载后再列出对应的分区
-        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            item { FilterChipRow(LineIcons.List, "全部 ${c.optInt("all")}", !downloads && kind.isEmpty() && section == null) { vm.filterKind("") } }
-            item { FilterChipRow(LineIcons.Film, "视频 ${c.optInt("video")}", !downloads && kind == "video") { vm.filterKind("video") } }
-            item { FilterChipRow(LineIcons.Folder, "网盘 ${c.optInt("pan")}", !downloads && kind == "pan" && section == null) { vm.filterKind("pan") } }
-            item { FilterChipRow(LineIcons.Download, "已下载的视频 ${c.optInt("downloads")}", downloads && section == null) { vm.showDownloads() } }
+        SearchField(vm.historySearch, { vm.historySearch = it; vm.loadHistory(it) }, S("history_search_hint"),
+            Modifier.padding(horizontal = adaptive.horizontalPad, vertical = 4.dp).fillMaxWidth())
+        LazyRow(contentPadding = PaddingValues(horizontal = adaptive.horizontalPad, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            item { FilterChipRow(LineIcons.List, S("history_all", c.optInt("all")), !downloads && kind.isEmpty() && section == null) { vm.filterKind("") } }
+            item { FilterChipRow(LineIcons.Film, S("history_video", c.optInt("video")), !downloads && kind == "video") { vm.filterKind("video") } }
+            item { FilterChipRow(LineIcons.Folder, S("history_pan", c.optInt("pan")), !downloads && kind == "pan" && section == null) { vm.filterKind("pan") } }
+            item { FilterChipRow(LineIcons.Download, S("history_downloads", c.optInt("downloads")), downloads && section == null) { vm.showDownloads() } }
             val group = if (downloads) "video" else if (kind == "pan") "pan" else ""
             if (group.isNotEmpty()) {
                 items(vm.sections.filter { it.kind == group }, key = { "f${it.id}" }) { s ->
@@ -1414,144 +1599,192 @@ private fun SettingsScreen(vm: MainViewModel, chooseAvatar: () -> Unit, back: ()
     var editName by remember { mutableStateOf(false) }
     var avatarMenu by remember { mutableStateOf(false) }
     var credits by remember { mutableStateOf(false) }
+    val adaptive = LocalAdaptive.current
     val tips = LocalShowTips.current
-    // 当前打开的分类；null = 设置首页（只列分类）
     var section by rememberSaveable { mutableStateOf<String?>(null) }
-    BackHandler(enabled = section != null) { section = null }
+    val activeSection = if (adaptive.isTablet) (section ?: "personal") else section
+    BackHandler(enabled = !adaptive.isTablet && section != null) { section = null }
     val sections = listOf(
-        Triple("personal", "个人与外观", LineIcons.User) to "头像、称呼、浅色 / 深色、字号与字体",
-        Triple("download", "下载", LineIcons.Download) to "清晰度偏好、HDR、字幕、封面、弹幕版",
-        Triple("pan", "网盘与 Telegram", LineIcons.Folder) to "百度、夸克、123 云盘和 Telegram 账号，网盘下载速度",
-        Triple("cloud", "谷歌云盘", LineIcons.CloudUp) to "把下载的文件备份到谷歌云盘",
-        Triple("background", "后台与网站登录", LineIcons.Globe) to "锁屏后继续下载、导入网站登录信息",
-        Triple("core", "解析内核", LineIcons.Refresh) to "网站改版解析不了时，在这里更新",
-        Triple("about", "关于", LineIcons.Info) to "版本、检查更新、GitHub",
+        Triple("personal", S("set_cat_personal"), LineIcons.User) to S("set_cat_personal_desc"),
+        Triple("download", S("set_cat_download"), LineIcons.Download) to S("set_cat_download_desc"),
+        Triple("pan", S("set_cat_pan"), LineIcons.Folder) to S("set_cat_pan_desc"),
+        Triple("cloud", S("set_cat_cloud"), LineIcons.CloudUp) to S("set_cat_cloud_desc"),
+        Triple("background", S("set_cat_background"), LineIcons.Globe) to S("set_cat_background_desc"),
+        Triple("core", S("set_cat_core"), LineIcons.Refresh) to S("set_cat_core_desc"),
+        Triple("about", S("set_cat_about"), LineIcons.Info) to S("set_cat_about_desc"),
     )
-    val title = sections.firstOrNull { it.first.first == section }?.first?.second ?: "设置"
-    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-        TopBar(title, onBack = { if (section != null) section = null else back() })
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp)) {
-            val b = vm.bili
-            if (section == null) {
-            // 账号卡片
+    val b = vm.bili
+    val title = if (adaptive.isTablet) S("nav_settings")
+    else sections.firstOrNull { it.first.first == section }?.first?.second ?: S("nav_settings")
+
+    val masterList: @Composable () -> Unit = {
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             Box {
-                Surface(shape = RoundedCornerShape(18.dp), color = P.surface, border = BorderStroke(1.dp, P.border),
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).clickable {
+                Surface(shape = RoundedCornerShape(16.dp), color = P.surface, border = BorderStroke(1.dp, P.border),
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable {
                         if (b?.loggedIn == true) accountMenu = true else login.launch(Intent(ctx, BiliLoginActivity::class.java))
                     }) {
-                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Avatar(if (b?.loggedIn == true) b.name else vm.nickname, 44.dp, image = vm.avatar)
-                        Spacer(Modifier.width(14.dp))
+                    Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Avatar(if (b?.loggedIn == true) b.name else vm.nickname, 40.dp, image = vm.avatar)
+                        Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(when {
                                 b?.loggedIn == true -> b.name
-                                b?.expired == true -> "B站登录已失效"
-                                else -> "未登录 B站"
-                            }, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = P.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(if (b?.loggedIn == true) "B站账号 · 点击管理" else "扫码登录，解锁 1080P 高码率 / 4K 等大会员画质",
-                                fontSize = 12.sp, color = P.text3)
+                                b?.expired == true -> S("set_bili_expired")
+                                else -> S("set_bili_not_logged")
+                            }, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = P.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(if (b?.loggedIn == true) S("set_bili_manage") else S("set_bili_hint"),
+                                fontSize = 12.sp, color = P.text3, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
-                        if (b?.loggedIn == true && b.vipLabel.isNotEmpty()) Text(b.vipLabel, color = P.onPrimary, fontSize = 12.sp,
+                        if (b?.loggedIn == true && b.vipLabel.isNotEmpty()) Text(b.vipLabel, color = P.onPrimary, fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold, modifier = Modifier.clip(CircleShape).background(P.primary)
-                                .padding(horizontal = 10.dp, vertical = 4.dp))
-                        Spacer(Modifier.width(6.dp))
-                        LIcon(LineIcons.ChevronRight, P.text3, 18.dp)
+                                .padding(horizontal = 8.dp, vertical = 3.dp))
+                        Spacer(Modifier.width(4.dp))
+                        LIcon(LineIcons.ChevronRight, P.text3, 17.dp)
                     }
                 }
                 DropdownMenu(accountMenu, { accountMenu = false }, containerColor = P.surface, shape = RoundedCornerShape(14.dp)) {
-                    MenuItem(LineIcons.Tv, "重新扫码登录") { accountMenu = false; login.launch(Intent(ctx, BiliLoginActivity::class.java)) }
-                    MenuItem(LineIcons.LogOut, "退出 B站登录", P.err) { accountMenu = false; vm.logoutBili() }
+                    MenuItem(LineIcons.Tv, S("set_bili_rescan")) { accountMenu = false; login.launch(Intent(ctx, BiliLoginActivity::class.java)) }
+                    MenuItem(LineIcons.LogOut, S("set_bili_logout"), P.err) { accountMenu = false; vm.logoutBili() }
                 }
             }
             SettingsGroup {
                 sections.forEachIndexed { i, (sec, desc) ->
-                    SettingsRow(sec.third, sec.second, desc, divider = i < sections.lastIndex, subtitleIsTip = true,
-                        onClick = { section = sec.first }) {
-                        LIcon(LineIcons.ChevronRight, P.text3, 18.dp)
-                    }
-                }
-            }
-            // 这句是声明（不是官方作品），不属于功能说明，一直显示
-            Text("这个软件的代码几乎全部由 Claude 编写。图标「星芒落点」和界面风格是向 Claude 应用致敬的原创设计，" +
-                "不是 Anthropic 的官方作品，本项目与 Anthropic 没有任何官方关系。",
-                fontSize = 12.sp, color = P.text3, lineHeight = 18.sp, modifier = Modifier.padding(horizontal = 6.dp))
-            }
-            if (section == "personal") {
-            SettingsGroup("个人") {
-                Box {
-                    SettingsRow(LineIcons.User, "头像", if (vm.avatar != null) "已设置" + (if (tips) "：点一下更换图片或调整位置" else "")
-                            else "未设置" + (if (tips) "：从相册选一张图片当头像" else ""),
-                        onClick = { if (vm.avatar != null) avatarMenu = true else chooseAvatar() }) {
-                        Avatar(if (b?.loggedIn == true) b.name else vm.nickname, 36.dp, image = vm.avatar)
-                    }
-                    DropdownMenu(avatarMenu, { avatarMenu = false }, containerColor = P.surface, shape = RoundedCornerShape(14.dp)) {
-                        MenuItem(LineIcons.Image, "更换图片") { avatarMenu = false; chooseAvatar() }
-                        MenuItem(LineIcons.Edit, "调整位置") { avatarMenu = false; vm.adjustAvatar() }
-                        MenuItem(LineIcons.Trash, "移除头像", P.err) { avatarMenu = false; vm.removeAvatar() }
-                    }
-                }
-                SettingsRow(LineIcons.Type, "首页怎么称呼你", vm.nickname.ifEmpty { "未设置：首页问候语里不带名字" }, divider = false,
-                    onClick = { editName = true }) { LIcon(LineIcons.ChevronRight, P.text3, 18.dp) }
-            }
-            SettingsGroup("外观") {
-                SettingsRow(LineIcons.Monitor, "主题", when (vm.themeMode) { "light" -> "浅色"; "dark" -> "深色"; else -> "跟随系统" }) {
-                    Row(Modifier.clip(RoundedCornerShape(12.dp)).border(1.dp, P.borderStrong, RoundedCornerShape(12.dp)).padding(3.dp)) {
-                        listOf("system" to LineIcons.Monitor, "light" to LineIcons.Sun, "dark" to LineIcons.Moon).forEach { (m, icon) ->
-                            Box(Modifier.size(36.dp).clip(RoundedCornerShape(9.dp))
-                                .background(if (vm.themeMode == m) P.selected else Color.Transparent)
-                                .clickable { vm.changeTheme(m) }, contentAlignment = Alignment.Center) {
-                                LIcon(icon, if (vm.themeMode == m) P.text else P.text3, 19.dp)
-                            }
+                    val selected = adaptive.isTablet && activeSection == sec.first
+                    Box(Modifier.background(if (selected) P.selected else Color.Transparent)) {
+                        SettingsRow(sec.third, sec.second, if (adaptive.isTablet) null else desc,
+                            divider = i < sections.lastIndex, subtitleIsTip = true,
+                            onClick = { section = sec.first }) {
+                            LIcon(LineIcons.ChevronRight, if (selected) P.accent else P.text3, 17.dp)
                         }
                     }
                 }
-                SettingsRow(null, "深色时用纯黑背景", if (vm.darkOled)
-                        "开：深色模式下背景是纯黑，OLED 屏更省电。已调柔文字、减少滚动拖影，但长时间看仍比深灰更容易累"
-                    else "关：深色模式用和 Claude 官方一样的深灰色，长时间看更舒服", subtitleIsTip = true) {
-                    Switch(vm.darkOled, { vm.changeOled(it) })
-                }
-                SettingsRow(null, "显示功能说明", "关掉后，每个选项下面解释它是做什么的小字不再显示，界面更干净；" +
-                        "状态（已登录、当前版本……）、错误和警告不受影响", subtitleIsTip = true, divider = false) {
-                    Switch(vm.showTips, { vm.changeShowTips(it) })
-                }
             }
-            SettingsGroup("字号与字体") { FontRows(vm) }
+            Text("这个软件的代码几乎全部由 Claude 编写。图标「星芒落点」和界面风格是向 Claude 应用致敬的原创设计，" +
+                "不是 Anthropic 的官方作品，本项目与 Anthropic 没有任何官方关系。",
+                fontSize = 11.sp, color = P.text3, lineHeight = 16.sp, modifier = Modifier.padding(horizontal = 6.dp))
+            Spacer(Modifier.height(12.dp))
+        }
+    }
+
+    val detailPane: @Composable (String) -> Unit = { secKey ->
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            if (adaptive.isTablet) {
+                Text(
+                    sections.firstOrNull { it.first.first == secKey }?.first?.second ?: "",
+                    fontFamily = Serif,
+                    fontSize = 22.sp,
+                    color = P.text,
+                    modifier = Modifier.padding(start = 4.dp, top = 4.dp),
+                )
             }
-            if (section == "download") SettingsGroup { DownloadOptionRows(vm) }
-            if (section == "pan") {
+            if (secKey == "personal") {
+                SettingsGroup(S("set_group_language")) {
+                    SettingsRow(
+                        LineIcons.Globe,
+                        S("set_language"),
+                        I18n.displayNameFor(vm.languageCode),
+                        divider = false,
+                        onClick = { vm.showLanguagePicker = true },
+                    ) {
+                        LIcon(LineIcons.ChevronRight, P.text3, 18.dp)
+                    }
+                }
+                SettingsGroup(S("set_group_personal")) {
+                    Box {
+                        SettingsRow(LineIcons.User, S("set_avatar"),
+                            if (vm.avatar != null) S("set_avatar_set") else S("set_avatar_unset"),
+                            onClick = { if (vm.avatar != null) avatarMenu = true else chooseAvatar() }) {
+                            Avatar(if (b?.loggedIn == true) b.name else vm.nickname, 34.dp, image = vm.avatar)
+                        }
+                        DropdownMenu(avatarMenu, { avatarMenu = false }, containerColor = P.surface, shape = RoundedCornerShape(14.dp)) {
+                            MenuItem(LineIcons.Image, S("set_avatar_change")) { avatarMenu = false; chooseAvatar() }
+                            MenuItem(LineIcons.Edit, S("set_avatar_adjust")) { avatarMenu = false; vm.adjustAvatar() }
+                            MenuItem(LineIcons.Trash, S("set_avatar_remove"), P.err) { avatarMenu = false; vm.removeAvatar() }
+                        }
+                    }
+                    SettingsRow(LineIcons.Type, S("set_nickname"), vm.nickname.ifEmpty { S("set_nickname_unset") }, divider = false,
+                        onClick = { editName = true }) { LIcon(LineIcons.ChevronRight, P.text3, 18.dp) }
+                }
+                SettingsGroup(S("set_group_appearance")) {
+                    SettingsRow(LineIcons.Monitor, S("set_theme"), when (vm.themeMode) {
+                        "light" -> S("set_theme_light"); "dark" -> S("set_theme_dark"); else -> S("set_theme_system")
+                    }) {
+                        Row(Modifier.clip(RoundedCornerShape(12.dp)).border(1.dp, P.borderStrong, RoundedCornerShape(12.dp)).padding(3.dp)) {
+                            listOf("system" to LineIcons.Monitor, "light" to LineIcons.Sun, "dark" to LineIcons.Moon).forEach { (m, icon) ->
+                                Box(Modifier.size(34.dp).clip(RoundedCornerShape(9.dp))
+                                    .background(if (vm.themeMode == m) P.selected else Color.Transparent)
+                                    .clickable { vm.changeTheme(m) }, contentAlignment = Alignment.Center) {
+                                    LIcon(icon, if (vm.themeMode == m) P.text else P.text3, 18.dp)
+                                }
+                            }
+                        }
+                    }
+                    SettingsRow(null, S("set_oled"), if (vm.darkOled) S("set_oled_on") else S("set_oled_off"), subtitleIsTip = true) {
+                        Switch(vm.darkOled, { vm.changeOled(it) })
+                    }
+                    SettingsRow(null, S("set_show_tips"), S("set_show_tips_desc"), subtitleIsTip = true, divider = false) {
+                        Switch(vm.showTips, { vm.changeShowTips(it) })
+                    }
+                }
+                SettingsGroup(S("set_group_fonts")) { FontRows(vm) }
+            }
+            if (secKey == "download") SettingsGroup { DownloadOptionRows(vm) }
+            if (secKey == "pan") {
                 LaunchedEffect(Unit) { vm.pan.refreshAccounts() }
                 SettingsGroup("网盘账号") { PanAccountRows(vm) }
-                Spacer(Modifier.height(16.dp))
                 SettingsGroup("Telegram 账号") { TgAccountRows(vm) }
                 SettingsGroup("网盘下载") { PanSettingRows(vm) }
             }
-            if (section == "cloud") SettingsGroup { CloudRows(vm) }
-            if (section == "background") SettingsGroup { BackgroundRows(vm) }
-            if (section == "core") SettingsGroup { CoreRows(vm) }
-            if (section == "about") SettingsGroup {
+            if (secKey == "cloud") SettingsGroup { CloudRows(vm) }
+            if (secKey == "background") SettingsGroup { BackgroundRows(vm) }
+            if (secKey == "core") SettingsGroup { CoreRows(vm) }
+            if (secKey == "about") SettingsGroup {
                 val rel = vm.appRelease
-                SettingsRow(LineIcons.Info, "版本", "链接解析下载器 ${vm.appVersion}" +
-                        (if (vm.appCheckStatus.isNotEmpty()) " · ${vm.appCheckStatus}" else "") +
-                        (if (rel == null) "\n点击检查新版本" else "\n点击查看新版本"),
+                SettingsRow(LineIcons.Info, S("about_version"), "${S("app_name")} ${vm.appVersion}" +
+                        (if (vm.appCheckStatus.isNotEmpty()) " · ${vm.appCheckStatus}" else ""),
                     subtitleColor = if (rel != null) P.accent else null,
                     onClick = { if (rel != null) vm.showAppUpdate = true else vm.checkApp() }) {
                     if (vm.appCheckBusy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = P.text3)
                     else LIcon(LineIcons.ChevronRight, P.text3, 18.dp)
                 }
-                SettingsRow(null, "打开 App 时检查新版本", "有新版本时在首页顶部提示，也可以选择跳过这个版本", subtitleIsTip = true) {
+                SettingsRow(null, S("about_check_on_launch"), subtitleIsTip = true) {
                     Switch(vm.checkAppUpdate, { vm.changeCheckAppUpdate(it) })
                 }
-                SettingsRow(LineIcons.Github, "GitHub 项目主页", "更新说明、电脑版下载和源代码", subtitleIsTip = true,
-                    onClick = { openWeb(ctx, GITHUB_URL) }) {
+                SettingsRow(LineIcons.Sparkle, S("about_rerun_wizard"), S("about_rerun_wizard_desc"), subtitleIsTip = true,
+                    onClick = { vm.reopenOnboarding() }) {
+                    LIcon(LineIcons.ChevronRight, P.text3, 18.dp)
+                }
+                SettingsRow(LineIcons.Github, S("about_github"), onClick = { openWeb(ctx, GITHUB_URL) }) {
                     LIcon(LineIcons.External, P.text3, 18.dp)
                 }
-                SettingsRow(LineIcons.Heart, "致谢与开源许可", "yt-dlp、PanDL、FFmpeg、界面字体等", subtitleIsTip = true, divider = false,
+                SettingsRow(LineIcons.Heart, S("about_credits"), divider = false,
                     onClick = { credits = true }) {
                     LIcon(LineIcons.ChevronRight, P.text3, 18.dp)
                 }
             }
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(16.dp))
+        }
+    }
+
+    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+        TopBar(title, onBack = if (adaptive.isTablet) null else ({ if (section != null) section = null else back() }))
+        if (adaptive.isTablet) {
+            Row(Modifier.weight(1f).fillMaxWidth()) {
+                Box(Modifier.width(290.dp).fillMaxHeight()) { masterList() }
+                Box(Modifier.width(1.dp).fillMaxHeight().background(P.border))
+                Box(Modifier.weight(1f).fillMaxHeight()) { detailPane(activeSection ?: "personal") }
+            }
+        } else {
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                if (section == null) masterList() else detailPane(section!!)
+            }
         }
     }
     if (editName) {
@@ -1687,6 +1920,9 @@ private fun CookieHelpDialog(vm: MainViewModel) {
 
 /** 系统弹窗：允许本 App 在后台不受电池优化限制 */
 @android.annotation.SuppressLint("BatteryLife")
+internal fun requestUnrestrictedBattery(ctx: Context, vm: MainViewModel) = requestUnrestricted(ctx, vm)
+
+@android.annotation.SuppressLint("BatteryLife")
 private fun requestUnrestricted(ctx: Context, vm: MainViewModel) {
     runCatching {
         ctx.startActivity(Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
@@ -1778,8 +2014,11 @@ private fun AppUpdateDialog(vm: MainViewModel) {
     val ctx = LocalContext.current
     val rel = vm.appRelease ?: return
     Dialog(onDismissRequest = { vm.showAppUpdate = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        val adaptive = LocalAdaptive.current
         Surface(shape = RoundedCornerShape(24.dp), color = P.surface, border = BorderStroke(1.dp, P.border),
-            modifier = Modifier.padding(horizontal = 22.dp).fillMaxWidth()) {
+            modifier = Modifier.padding(horizontal = 22.dp)
+                .then(if (adaptive.isTablet) Modifier.widthIn(max = adaptive.dialogMaxWidth) else Modifier)
+                .fillMaxWidth()) {
             Column(Modifier.padding(start = 22.dp, end = 22.dp, top = 22.dp, bottom = 12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Spark(34.dp)

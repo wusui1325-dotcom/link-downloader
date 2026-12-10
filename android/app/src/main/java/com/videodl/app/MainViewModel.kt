@@ -174,6 +174,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** 显示功能说明（设置 → 个人与外观）：关掉后解释功能的小字不显示 */
     var showTips by mutableStateOf(true)
         private set
+    /** 界面语言："system" 跟随系统或 110+ 语言代码 */
+    var languageCode by mutableStateOf("system")
+        private set
+    var showLanguagePicker by mutableStateOf(false)
+    /** 首次使用引导向导 */
+    var showOnboarding by mutableStateOf(false)
+        private set
     var checkAppUpdate by mutableStateOf(true)
         private set
     var appRelease by mutableStateOf<AppRelease?>(null)        // 查到的新版本
@@ -217,6 +224,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         coreChannel = if (prefs.getString("core_channel", "stable") == "nightly") "nightly" else "stable"
         showTips = prefs.getBoolean("show_tips", true)
         checkAppUpdate = prefs.getBoolean("check_app_update", true)
+        languageCode = prefs.getString("language", "system") ?: "system"
+        I18n.init(app, languageCode)
+        showOnboarding = !prefs.getBoolean("onboarding_done", false)
         newGreeting()
         DownloadRepo.attach(app)
         DownloadRepo.wantSubs = wantSubs
@@ -335,6 +345,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun changeShowTips(on: Boolean) {
         showTips = on
         prefs.edit().putBoolean("show_tips", on).apply()
+    }
+
+    fun changeLanguage(code: String) {
+        languageCode = code.ifBlank { "system" }
+        prefs.edit().putString("language", languageCode).apply()
+        I18n.apply(languageCode)
+        newGreeting()
+    }
+
+    fun completeOnboarding() {
+        showOnboarding = false
+        prefs.edit().putBoolean("onboarding_done", true).apply()
+    }
+
+    fun reopenOnboarding() {
+        showOnboarding = true
     }
 
     /** 解析失败、报错像是内核过期了：马上查一次有没有新内核（每次启动最多一次） */

@@ -4,8 +4,8 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 
 /**
- * 首页问候语（像 Claude 应用那样）：按系统时间、星期几、节日随机挑一句。
- * 和电脑版 app/greetings.py 是同一套规则，改的时候两边一起改。{n} 是称呼，没设置称呼时去掉。
+ * 首页问候语：支持 110+ 种语言（简体中文保留完整时段/星期/节假日库，其余语言使用本地化问候模板）。
+ * {n} 是称呼，没设置称呼时去掉。
  */
 object Greetings {
     private const val WEEK = "一二三四五六日"
@@ -25,7 +25,6 @@ object Greetings {
 
     private val general = listOf("又见面了，{n}", "欢迎回来，{n}", "{n}，今天想下载点什么？", "有什么好看的视频要存吗？", "你好呀，{n}")
 
-    // 固定日期的节日：月、日、天数
     private val fixed = listOf(
         Triple(1 to 1, 1, listOf("新年快乐，{n}", "元旦快乐，{n}")), Triple(2 to 14, 1, listOf("情人节快乐，{n}")),
         Triple(4 to 1, 1, listOf("愚人节快乐，{n}")), Triple(5 to 1, 5, listOf("劳动节快乐，{n}", "五一快乐，{n}")),
@@ -34,7 +33,6 @@ object Greetings {
         Triple(12 to 25, 1, listOf("圣诞快乐，{n}")), Triple(12 to 31, 1, listOf("跨年快乐，{n}", "今年最后一天啦，{n}")),
     )
 
-    // 农历节日（公历日期逐年不同，列出 2026～2030 年）
     private val lunar = mapOf(
         "春节" to listOf("2026-02-17", "2027-02-06", "2028-01-26", "2029-02-13", "2030-02-03"),
         "端午" to listOf("2026-06-19", "2027-06-09", "2028-05-28", "2029-06-16", "2030-06-05"),
@@ -49,12 +47,12 @@ object Greetings {
 
     private fun fill(t: String, name: String) =
         if (name.isNotEmpty()) t.replace("{n}", name)
-        else t.replace("，{n}", "").replace("{n}，", "").replace("{n}", "").trim('，')
+        else t.replace("，{n}", "").replace("{n}，", "").replace(", {n}", "").replace("{n}, ", "").replace("{n}", "").trim('，', ',')
 
     private fun period(now: LocalDateTime) = periods.first { now.hour >= it.from && now.hour < it.to }
 
     private fun weekday(now: LocalDateTime): List<String> {
-        val d = now.dayOfWeek.value - 1          // 0 = 周一
+        val d = now.dayOfWeek.value - 1
         val out = mutableListOf("周${WEEK[d]}快乐，{n}", if (d < 6) "星期${WEEK[d]}快乐，{n}" else "星期天快乐，{n}")
         when {
             d == 0 -> out += "新的一周，加油，{n}"
@@ -79,12 +77,43 @@ object Greetings {
         return out
     }
 
+    private fun localizedGreeting(name: String, now: LocalDateTime): String {
+        val n = name.trim()
+        val suffix = if (n.isNotEmpty()) "" else "_plain"
+        val key = when (now.hour) {
+            in 5..11 -> "greet_morning$suffix"
+            in 12..17 -> "greet_afternoon$suffix"
+            in 18..22 -> "greet_evening$suffix"
+            else -> "greet_night$suffix"
+        }
+        val pool = mutableListOf(I18n.t(key), I18n.t("greet_general$suffix"))
+        if (now.dayOfWeek.value >= 6) pool += I18n.t("greet_weekend$suffix")
+        val choices = pool.map { fill(it, n) }.filter { it != last }.ifEmpty { listOf(fill(pool.first(), n)) }
+        return choices.random().also { last = it }
+    }
+
+    /** Stable live preview for Onboarding / Settings nickname input. */
+    fun preview(name: String, now: LocalDateTime = LocalDateTime.now()): String {
+        val n = name.trim()
+        val suffix = if (n.isNotEmpty()) "" else "_plain"
+        val key = when (now.hour) {
+            in 5..11 -> "greet_morning$suffix"
+            in 12..17 -> "greet_afternoon$suffix"
+            in 18..22 -> "greet_evening$suffix"
+            else -> "greet_night$suffix"
+        }
+        return fill(I18n.t(key), n)
+    }
+
     /** 时间段标识（日期 + 时段）：变了就该换一句。 */
-    fun slot(now: LocalDateTime = LocalDateTime.now()) = "${now.toLocalDate()}-${period(now).id}"
+    fun slot(now: LocalDateTime = LocalDateTime.now()) = "${now.toLocalDate()}-${period(now).id}-${I18n.activeCode}"
 
     private var last = ""
 
     fun pick(name: String, now: LocalDateTime = LocalDateTime.now()): String {
+        if (I18n.activeCode != "zh-CN") {
+            return localizedGreeting(name, now)
+        }
         val n = name.trim()
         val holiday = holidays(now)
         val pool = if (holiday.isNotEmpty() && Math.random() < 0.7) holiday
