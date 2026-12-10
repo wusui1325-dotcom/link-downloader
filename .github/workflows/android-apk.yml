@@ -1,0 +1,105 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'android/**'
+      - 'app/**'
+      - 'pan/**'
+      - '.github/workflows/android-apk.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    name: Build Android APK (arm64-v8a)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Set up Python 3.13 (for Chaquopy)
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Export CHAQUOPY_BUILD_PYTHON
+        run: |
+          PY_BIN="$(which python3)"
+          echo "Using Python: $PY_BIN ($($PY_BIN --version))"
+          echo "CHAQUOPY_BUILD_PYTHON=$PY_BIN" >> "$GITHUB_ENV"
+
+      - name: Set up Go (for pan-engine)
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: pan/go.mod
+          cache-dependency-path: pan/go.sum
+
+      - name: Verify Android SDK and NDK
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER="$(find "$SDK_ROOT" -name sdkmanager -type f | head -n 1)"
+          fi
+          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          if [ ! -d "$SDK_ROOT/ndk" ] || [ -z "$(ls -A "$SDK_ROOT/ndk" 2>/dev/null)" ]; then
+            echo "Installing Android NDK..."
+            "$SDKMANAGER" "ndk;27.2.12479018"
+          fi
+          ls -la "$SDK_ROOT/ndk"
+
+      - name: Cache Gradle packages
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-${{ hashFiles('android/**/*.gradle*', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
+
+      - name: Build Debug APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:assembleDebug --stacktrace --no-daemon
+
+      - name: Prepare APK artifact
+        run: |
+          mkdir -p dist
+          cp android/app/build/outputs/apk/debug/app-debug.apk dist/link-downloader-v2.7.0-tablet-i18n.apk
+          ls -lh dist/link-downloader-v2.7.0-tablet-i18n.apk
+          sha256sum dist/link-downloader-v2.7.0-tablet-i18n.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: link-downloader-apk
+          path: dist/link-downloader-v2.7.0-tablet-i18n.apk
+          retention-days: 30
+
+      - name: Publish APK to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="v2.7.0-tablet-i18n"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/link-downloader-v2.7.0-tablet-i18n.apk --clobber
+          else
+            gh release create "$TAG" dist/link-downloader-v2.7.0-tablet-i18n.apk \
+              --title "v2.7.0 Tablet + 110 Languages + Onboarding" \
+              --notes "Android APK (arm64-v8a) with tablet adaptive layout, 110 languages, first-time onboarding wizard, and improved UI space usage." \
+              --prerelease
+          fi
