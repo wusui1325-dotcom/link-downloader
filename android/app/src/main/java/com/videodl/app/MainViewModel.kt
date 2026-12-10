@@ -215,7 +215,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         fontScale = prefs.getInt("font_scale", 100)
         sideFontScale = prefs.getInt("side_font_scale", 100)
         fontNames = mapOf("latin" to (prefs.getString("font_latin_name", "") ?: ""), "serif" to (prefs.getString("font_serif_name", "") ?: ""))
-        AppFonts.apply(app)
+        viewModelScope.launch(Dispatchers.IO) { runCatching { AppFonts.apply(app) } }
         nickname = prefs.getString("nickname", "") ?: ""
         codecPref = prefs.getString("codec_pref", "compat").let { if (it == "quality" || it == "best") it else "compat" }
         showHdr = prefs.getBoolean("show_hdr", true)
@@ -249,11 +249,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             runCatching { PyBridge.setConnections(connections) }
             cloud.start()
             withContext(Dispatchers.Main) { ready = true }
-            refreshBili()
-            refreshCookies()
-            loadHistory()
-            refreshCore()
-            resumeRetry()
+            launch { refreshBili() }
+            launch { refreshCookies() }
+            launch { loadHistory() }
+            launch { refreshCore() }
+            launch { resumeRetry() }
             delay(4000)                      // 不和启动时的其他事情抢网络
             if (checkAppUpdate) withContext(Dispatchers.Main) { checkApp(manual = false) }
             if (autoCoreUpdate && onUnmeteredNetwork() &&
@@ -292,17 +292,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (coreBusy) return
         coreBusy = true
         coreProgress = 0f
-        if (manual) coreStatus = "正在检查新版本…"
+        if (manual) coreStatus = I18n.t("u_36a3492d")
         viewModelScope.launch(Dispatchers.IO) {
             awaitReady()
             val r = runCatching {
                 PyBridge.coreUpdate(coreChannel) { p ->
                     viewModelScope.launch(Dispatchers.Main) {
                         coreProgress = p
-                        if (manual) coreStatus = "正在下载新内核 ${(p * 100).toInt()}%"
+                        if (manual) coreStatus = I18n.t("u_d4c3f318", (p * 100).toInt())
                     }
                 }
-            }.getOrElse { JSONObject().put("ok", false).put("error", it.message ?: "未知错误") }
+            }.getOrElse { JSONObject().put("ok", false).put("error", it.message ?: I18n.t("u_5f76edc5")) }
             if (r.optBoolean("ok")) prefs.edit().putLong("core_checked_at", System.currentTimeMillis()).apply()
             val info = runCatching { PyBridge.coreInfo() }.getOrNull()
             withContext(Dispatchers.Main) {
@@ -311,14 +311,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val ok = r.optBoolean("ok")
                 val pending = ok && r.optBoolean("pending")
                 coreStatus = when {
-                    !ok -> if (manual) "更新失败：" + r.optString("error") else ""       // 自动更新失败不打扰
-                    pending -> "已下载 ${r.optString("new")}，重启 App 后生效"
+                    !ok -> if (manual) I18n.t("u_f1a69dff") + r.optString("error") else ""       // 自动更新失败不打扰
+                    pending -> "已下载 ${r.optString("newI18n.t("u_6a0235f7")
                     manual -> "已经是最新版本（${r.optString("new")}）"
                     else -> ""
                 }
-                if (pending) toast(if (manual) "新内核已下载，重启 App 后生效"
-                                   else "解析内核已自动更新到 ${r.optString("new")}，下次打开 App 时生效")
-                else if (manual && !ok) toast("内核更新失败")
+                if (pending) toast(if (manual) I18n.t("u_5db25bea")
+                                   else "解析内核已自动更新到 ${r.optString("newI18n.t("u_298c855c"))
+                else if (manual && !ok) toast(I18n.t("u_1f596e1b"))
             }
         }
     }
@@ -330,8 +330,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             withContext(Dispatchers.Main) {
                 if (info != null) coreInfo = coreInfoOf(info)
                 val restart = coreInfo?.active == true
-                coreStatus = if (restart) "已恢复为内置版本，重启 App 后生效" else ""
-                toast("已恢复为内置版本" + if (restart) "，重启 App 后生效" else "")
+                coreStatus = if (restart) I18n.t("u_53bd6643") else ""
+                toast(I18n.t("u_75d3615f") + if (restart) I18n.t("u_50fdfe40") else "")
             }
         }
     }
@@ -339,7 +339,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun changeCoreChannel(channel: String) {
         coreChannel = channel
         prefs.edit().putString("core_channel", channel).apply()
-        toast(if (channel == "nightly") "预览版：每天更新，网站改版后修得最快，偶尔会有新问题" else "稳定版")
+        toast(if (channel == "nightly") I18n.t("u_8f6a2708") else I18n.t("core_stable"))
     }
 
     fun changeShowTips(on: Boolean) {
@@ -389,18 +389,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun updateCoreAndRetry(restart: () -> Unit) {
         if (coreBusy) return
-        if (!canRestart) { toast("有下载正在进行，下载完再更新内核"); return }
+        if (!canRestart) { toast(I18n.t("u_1a265115")); return }
         coreBusy = true
         coreProgress = 0f
-        toast("正在下载新的解析内核，完成后自动重启并重新解析…")
+        toast(I18n.t("u_16a128fa"))
         viewModelScope.launch(Dispatchers.IO) {
             val r = if (corePending) JSONObject().put("ok", true).put("pending", true) else runCatching {
                 PyBridge.coreUpdate(coreChannel) { p -> viewModelScope.launch(Dispatchers.Main) { coreProgress = p } }
-            }.getOrElse { JSONObject().put("ok", false).put("error", it.message ?: "未知错误") }
+            }.getOrElse { JSONObject().put("ok", false).put("error", it.message ?: I18n.t("u_5f76edc5")) }
             withContext(Dispatchers.Main) {
                 coreBusy = false
                 if (!r.optBoolean("ok") || !r.optBoolean("pending")) {
-                    toast(if (r.optBoolean("ok")) "已经是最新的解析内核了" else "内核更新失败：" + r.optString("error"))
+                    toast(if (r.optBoolean("ok")) I18n.t("u_eec7a40e") else I18n.t("u_d0cd8eb1") + r.optString("error"))
                     return@withContext
                 }
                 val urls = items.filter { it.state == "error" && it.outdated }.map { it.url }
@@ -419,7 +419,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (urls.isEmpty()) return
         withContext(Dispatchers.Main) {
             submitUrls(urls, quiet = true)
-            toast("解析内核已更新，正在重新解析刚才失败的 ${urls.size} 个链接")
+            toast(I18n.t("u_54bbf89f", urls.size))
         }
     }
 
@@ -436,17 +436,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun checkApp(manual: Boolean = true) {
         if (appCheckBusy) return
         appCheckBusy = true
-        if (manual) appCheckStatus = "正在检查…"
+        if (manual) appCheckStatus = I18n.t("u_481ee2d4")
         viewModelScope.launch(Dispatchers.IO) {
             awaitReady()
             val r = runCatching { PyBridge.appCheck(appVersion) }
-                .getOrElse { JSONObject().put("ok", false).put("error", it.message ?: "未知错误") }
+                .getOrElse { JSONObject().put("ok", false).put("error", it.message ?: I18n.t("u_5f76edc5")) }
             withContext(Dispatchers.Main) {
                 appCheckBusy = false
                 val v = r.optString("version")
                 when {
-                    !r.optBoolean("ok") -> if (manual) appCheckStatus = "检查失败：" + r.optString("error")
-                    v.isEmpty() -> if (manual) appCheckStatus = "已经是最新版本"
+                    !r.optBoolean("ok") -> if (manual) appCheckStatus = I18n.t("u_a7fd9c5d") + r.optString("error")
+                    v.isEmpty() -> if (manual) appCheckStatus = I18n.t("u_d387f892")
                     else -> {
                         val secs = r.optJSONArray("sections")?.let { a ->
                             List(a.length()) { i ->
@@ -457,7 +457,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         }.orEmpty()
                         appRelease = AppRelease(v, r.optString("page"), r.optString("download"), r.optString("notes"),
                             secs, r.optString("published"), r.optLong("size"))
-                        appCheckStatus = "有新版本 $v"
+                        appCheckStatus = I18n.t("u_604027c1", v)
                         // 启动时查到的不直接弹窗：首页顶部出现一条小提示，点开才显示更新窗口；手动检查的直接打开
                         if (manual) showAppUpdate = true
                     }
@@ -516,7 +516,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val name = runCatching {
                 app.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
                     ?.use { if (it.moveToFirst()) it.getString(0) else null }
-            }.getOrNull() ?: "自选字体"
+            }.getOrNull() ?: I18n.t("u_63a8e892")
             val tmp = java.io.File(app.cacheDir, "font_import")
             val ok = runCatching {
                 app.contentResolver.openInputStream(uri)!!.use { input -> tmp.outputStream().use { input.copyTo(it) } }
@@ -525,11 +525,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             if (ok) tmp.copyTo(AppFonts.file(app, kind), overwrite = true)
             tmp.delete()
             withContext(Dispatchers.Main) {
-                if (!ok) { toast("这不是可用的字体文件（请选 .ttf 或 .otf）"); return@withContext }
+                if (!ok) { toast(I18n.t("u_e76b6c16")); return@withContext }
                 prefs.edit().putString("font_${kind}_name", name).apply()
                 fontNames = fontNames + (kind to name)
                 AppFonts.apply(app)
-                toast("已换成「$name」")
+                toast(I18n.t("u_57b6a488", name))
             }
         }
     }
@@ -540,7 +540,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         prefs.edit().remove("font_${kind}_name").apply()
         fontNames = fontNames + (kind to "")
         AppFonts.apply(app)
-        toast("已恢复默认字体")
+        toast(I18n.t("u_e71efb58"))
     }
 
     /** 深色时用纯黑（OLED） */
@@ -562,7 +562,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.IO) {
             val bmp = AvatarStore.decode(getApplication(), uri)
             withContext(Dispatchers.Main) {
-                if (bmp == null) toast("打不开这张图片") else avatarEdit = AvatarEdit(bmp, null, true)
+                if (bmp == null) toast(I18n.t("u_a4ac44af")) else avatarEdit = AvatarEdit(bmp, null, true)
             }
         }
     }
@@ -571,7 +571,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun adjustAvatar() {
         viewModelScope.launch(Dispatchers.IO) {
             val e = AvatarStore.loadSaved(getApplication())
-            withContext(Dispatchers.Main) { if (e == null) toast("找不到原图，请重新选择图片") else avatarEdit = e }
+            withContext(Dispatchers.Main) { if (e == null) toast(I18n.t("u_a4b0dde6")) else avatarEdit = e }
         }
     }
 
@@ -580,15 +580,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         avatar = result.asImageBitmap()
         viewModelScope.launch(Dispatchers.IO) {
             val ok = runCatching { AvatarStore.save(getApplication(), result, state, source) }
-                .onFailure { android.util.Log.w("videodl", "保存头像失败", it) }.isSuccess
-            withContext(Dispatchers.Main) { toast(if (ok) "头像已更新" else "保存头像失败") }
+                .onFailure { android.util.Log.w("videodl", I18n.t("u_15156691"), it) }.isSuccess
+            withContext(Dispatchers.Main) { toast(if (ok) I18n.t("u_78876934") else I18n.t("u_15156691")) }
         }
     }
 
     fun removeAvatar() {
         avatar = null
         viewModelScope.launch(Dispatchers.IO) { AvatarStore.remove(getApplication()) }
-        toast("已移除头像")
+        toast(I18n.t("u_93c679aa"))
     }
 
     private fun newGreeting() {
@@ -622,7 +622,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         showHdr = on
         prefs.edit().putBoolean("show_hdr", on).apply()
         viewModelScope.launch(Dispatchers.IO) { awaitReady(); runCatching { PyBridge.setShowHdr(on) } }
-        toast(if (on) "之后解析的视频会列出 HDR / 杜比视界版本" else "之后解析的视频只列出普通（SDR）版本")
+        toast(if (on) I18n.t("u_ca875519") else I18n.t("u_9939d38b"))
     }
 
     fun chooseConnections(n: Int) {
@@ -636,9 +636,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         prefs.edit().putString("codec_pref", pref).apply()
         viewModelScope.launch(Dispatchers.IO) { awaitReady(); runCatching { PyBridge.setCodecPref(pref) } }
         toast(when (pref) {
-            "quality" -> "体积优先：之后解析的视频优先选 AV1 / H.265，同画质文件更小"
-            "best" -> "画质优先：之后解析的视频同一清晰度选码率最高的"
-            else -> "兼容优先：之后解析的视频优先选 H.264，任何播放器都能放"
+            "quality" -> I18n.t("u_e91c406f")
+            "best" -> I18n.t("u_194d2ee1")
+            else -> I18n.t("u_f48dbadb")
         })
     }
 
@@ -646,21 +646,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         danmakuFps = fps
         DownloadRepo.danmakuFps = fps
         prefs.edit().putInt("danmaku_fps", fps).apply()
-        toast(if (fps == 120) "弹幕 120 帧：高刷屏上更顺滑，文件更大、生成更久" else "弹幕 60 帧")
+        toast(if (fps == 120) I18n.t("u_9c255b75") else I18n.t("u_7c5b15b1"))
     }
 
     fun chooseDanmakuHevc(on: Boolean) {
         danmakuHevc = on
         DownloadRepo.danmakuHevc = on
         prefs.edit().putBoolean("danmaku_hevc", on).apply()
-        toast(if (on) "弹幕版：手机的 H.264 编码器跑不了时改用 H.265" else "弹幕版只用 H.264，任何设备都能放")
+        toast(if (on) I18n.t("u_7d341b6d") else I18n.t("u_3d122072"))
     }
 
     fun chooseDanmakuPreferFps(on: Boolean) {
         danmakuPreferFps = on
         DownloadRepo.danmakuPreferFps = on
         prefs.edit().putBoolean("danmaku_prefer_fps", on).apply()
-        toast(if (on) "手机编不了原分辨率的 120 帧时：保持 120 帧，降低分辨率" else "手机编不了原分辨率的 120 帧时：保持分辨率，降为 60 帧")
+        toast(if (on) I18n.t("u_7f226a13") else I18n.t("u_691475e7"))
     }
 
     private val danmakuHints = HashMap<String, String>()
@@ -679,7 +679,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 runCatching {
                     val w = o.res * 16 / 9 / 2 * 2          // 按横屏 16:9 估计
                     val plan = DanmakuGl.plan(w, o.res, danmakuFps, danmakuHevc, danmakuPreferFps)
-                    plan?.note ?: "这台手机的编码器编不了 ${DanmakuGl.resLabel(o.res)} 的高帧率，弹幕会按视频原帧率生成"
+                    plan?.note ?: I18n.t("u_c96452d1", DanmakuGl.resLabel(o.res))
                 }.getOrDefault("")
             }
         }
@@ -689,7 +689,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         wantDanmaku = on
         DownloadRepo.wantDanmaku = on
         prefs.edit().putBoolean("want_danmaku", on).apply()
-        toast(if (on) "B站视频将只下载弹幕版（下载完会在手机上生成，需要等一会儿）" else "将只下载原视频")
+        toast(if (on) I18n.t("u_388cf87f") else I18n.t("u_ee2d59ae"))
     }
 
     // ------------------------------------------------------------ 后台不限速
@@ -739,8 +739,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 PyBridge.cookiesImport(tmp.absolutePath)
             }.getOrElse {
-                android.util.Log.w("videodl", "导入 cookies 读取失败", it)
-                JSONObject().put("error", "读取文件失败：${it.message}")
+                android.util.Log.w("videodl", I18n.t("u_2ca0f928"), it)
+                JSONObject().put("error", I18n.t("u_d9e8d160", it.message))
             }
             tmp.delete()          // 临时副本立刻删除
             withContext(Dispatchers.Main) {
@@ -754,8 +754,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 // 之前失败的链接（可能就是因为没登录）：自动重新解析
                 val failed = items.filter { it.state == "error" }
                 failed.forEach { parse(it) }
-                toast("✓ 已导入 ${names.joinToString("、")} 的登录信息" +
-                    if (failed.isNotEmpty()) "，正在重新解析 ${failed.size} 个失败的链接" else "")
+                toast("✓ 已导入 ${names.joinToString("、I18n.t("u_bce63ed2") +
+                    if (failed.isNotEmpty()) I18n.t("u_d28ca19b", failed.size) else "")
             }
         }
     }
@@ -768,7 +768,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 // App 里网页登录留下的登录状态也清掉（下次登录从头来）
                 CookieManager.getInstance().removeAllCookies(null)
                 CookieManager.getInstance().flush()
-                toast("已清除 ${site.name} 的登录信息")
+                toast(I18n.t("u_445adf6c", site.name))
             }
         }
     }
@@ -778,7 +778,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         refreshCookies()
         val failed = items.filter { it.state == "error" }
         failed.forEach { parse(it) }
-        toast("✓ 已登录 $name，登录信息已加密保存" + if (failed.isNotEmpty()) "，正在重新解析 ${failed.size} 个失败的链接" else "")
+        toast(I18n.t("u_c2a8ffe4", name) + if (failed.isNotEmpty()) I18n.t("u_d28ca19b", failed.size) else "")
     }
 
     /** 别的 App 分享过来一个文本文件：是 cookies 就导入，否则当作文字提取链接。 */
@@ -791,7 +791,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     String(buf, 0, n)
                 }
             }.getOrElse {
-                android.util.Log.w("videodl", "读取分享的文件失败：$uri", it)
+                android.util.Log.w("videodl", I18n.t("u_8a683c9a", uri), it)
                 ""
             }
             withContext(Dispatchers.Main) {
@@ -806,7 +806,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     isCookies -> importCookies(uri)
                     isTorrent -> openTorrentFile(uri)
                     head.isNotBlank() -> submit(head)
-                    else -> toast("无法读取分享的文件")
+                    else -> toast(I18n.t("u_22cc431c"))
                 }
             }
         }
@@ -830,7 +830,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 file.length() in 1..(32L shl 20)
             }.getOrDefault(false)
             withContext(Dispatchers.Main) {
-                if (ok) submit(file.path) else { file.delete(); toast("没能读取这个种子文件") }
+                if (ok) submit(file.path) else { file.delete(); toast(I18n.t("u_42531b4f")) }
             }
         }
     }
@@ -844,7 +844,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val ok = DownloadRepo.saveCover(item, Storage.safeName(item.title), work)
             work.deleteRecursively()
             withContext(Dispatchers.Main) {
-                toast(if (ok) "✓ 封面已保存到相册「${Storage.FOLDER}」" else "保存封面失败，请稍后重试")
+                toast(if (ok) I18n.t("u_5abc007b", Storage.FOLDER) else I18n.t("u_5ca31178"))
             }
         }
     }
@@ -874,7 +874,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         refreshBili()
         val biliItems = items.filter { it.platform.startsWith("B站") || "bilibili.com" in it.url || "b23.tv" in it.url }
         biliItems.forEach { parse(it) }
-        toast("✓ B站登录成功" + if (biliItems.isNotEmpty()) "，已重新解析 ${biliItems.size} 个 B站视频" else "")
+        toast(I18n.t("u_c8c00399") + if (biliItems.isNotEmpty()) I18n.t("u_c0b0c565", biliItems.size) else "")
     }
 
     fun logoutBili() {
@@ -884,7 +884,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 CookieManager.getInstance().removeAllCookies(null)     // 网页登录页里的登录也一起清掉
                 CookieManager.getInstance().flush()
                 bili = BiliAccount(false)
-                toast("已退出 B站登录")
+                toast(I18n.t("u_07ed8a43"))
             }
         }
     }
@@ -910,7 +910,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val tgLinks = if (hasTg) tg.detect(text).ifEmpty { tg.fallbackLinks(urls0) } else emptyList()
             withContext(Dispatchers.Main) {
                 if (urls.isEmpty() && shares.isEmpty() && tgLinks.isEmpty()) {
-                    toast(if (hasPan || hasTg) PanEngine.error.ifEmpty { "解析组件还没启动好，请稍后再试" } else "没有识别到链接")
+                    toast(if (hasPan || hasTg) PanEngine.error.ifEmpty { I18n.t("u_e3b727e2") } else I18n.t("u_9d6ad6ab"))
                     return@withContext
                 }
                 if (fresh) {        // 新的一批：清掉之前的解析结果（下载不受影响）
@@ -922,8 +922,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val nv = if (urls.isNotEmpty()) submitUrls(urls, quiet = true) else 0
                 val np = pan.addShares(shares) + tg.addLinks(tgLinks)
                 val total = urls.size + shares.size + tgLinks.size
-                toast(if (nv + np == 0) "这些链接已经在列表里了"
-                      else "开始解析 ${nv + np} 个链接" + if (total > nv + np) "（${total - nv - np} 个已在列表中）" else "")
+                toast(if (nv + np == 0) I18n.t("u_3c1941a7")
+                      else I18n.t("u_61988cad", nv + np) + if (total > nv + np) I18n.t("u_94650605", total - nv - np) else "")
             }
         }
     }
@@ -947,9 +947,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         if (!quiet) toast(when {
-            fresh.isEmpty() -> "这些链接已经在列表里了"
-            autoRes != null -> "已加入 ${fresh.size} 个视频，解析完自动下载"
-            else -> "开始解析 ${fresh.size} 个链接"
+            fresh.isEmpty() -> I18n.t("u_3c1941a7")
+            autoRes != null -> I18n.t("u_834bbd39", fresh.size)
+            else -> I18n.t("u_61988cad", fresh.size)
         })
         return fresh.size
     }
@@ -961,7 +961,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.IO) {
             val r: JSONObject = parseSlots.withPermit {
                 runCatching { PyBridge.parse(item.url, !item.fromCollection) }
-                    .getOrElse { JSONObject().put("error", it.message ?: "解析出错") }
+                    .getOrElse { JSONObject().put("error", it.message ?: I18n.t("u_ee799ed4")) }
             }
             withContext(Dispatchers.Main) { applyParse(item, r) }
         }
@@ -977,7 +977,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val autoRes = item.autoRes
             if (results.isEmpty()) {
                 items.remove(item)
-                toast("这些视频已经在列表里了")
+                toast(I18n.t("u_3f45f906"))
             } else {
                 applyParse(item, results[0])
                 var at = items.indexOf(item)
@@ -990,7 +990,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     items.add(++at, v)
                     applyParse(v, extra)
                 }
-                if (results.size > 1 && at >= 0) toast("这个链接里有 ${results.size} 个视频")
+                if (results.size > 1 && at >= 0) toast(I18n.t("u_5a0ad1e4", results.size))
             }
             // 同时还有只给了地址、要再解析的（很少见）：照旧弹出选集
             r.optJSONObject("playlist")?.let { episodeSheet = sheetOf(it) }
@@ -1004,7 +1004,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             item.title = p.optString("title").ifEmpty { item.url }
             item.platform = p.optString("platform")
             item.uploader = p.optString("uploader").takeIf { it != item.title } ?: ""
-            item.listLabel = p.optString("label").ifEmpty { p.optString("kind", "播放列表") }
+            item.listLabel = p.optString("label").ifEmpty { p.optString("kind", I18n.t("u_02f8a958")) }
             item.listInfo = p.optString("summary")
             item.state = "list"
             episodeSheet = sheetOf(p)
@@ -1094,7 +1094,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun openCollection(item: VideoItem) {
         if (loadingEpisodes) return
         loadingEpisodes = true
-        if (item.collection?.count == -1) toast("正在获取视频列表…")
+        if (item.collection?.count == -1) toast(I18n.t("u_612b11dd"))
         viewModelScope.launch(Dispatchers.IO) {
             val r = runCatching { PyBridge.collectionEntries(item.key) }.getOrElse { JSONObject().put("error", it.message) }
             withContext(Dispatchers.Main) {
@@ -1106,7 +1106,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun sheetOf(o: JSONObject): EpisodeSheet {
         val src = o.optJSONArray("sources")
-        return EpisodeSheet(o.optString("kind", "播放列表"), o.optString("title"), o.optInt("current", -1),
+        return EpisodeSheet(o.optString("kind", I18n.t("u_02f8a958")), o.optString("title"), o.optInt("current", -1),
             episodesOf(o.getJSONArray("entries")), o.optString("key"),
             List(src?.length() ?: 0) { i -> src!!.getJSONObject(i).let {
                 EpisodeSource(it.optString("key"), it.optString("label"), it.optInt("count"))
@@ -1136,7 +1136,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun openBiliFavorites() {
         if (loadingEpisodes) return
         loadingEpisodes = true
-        toast("正在读取 B站 收藏夹…")
+        toast(I18n.t("u_7a31c91a"))
         viewModelScope.launch(Dispatchers.IO) {
             awaitReady()
             val r = runCatching { PyBridge.biliFavorites() }.getOrElse { JSONObject().put("error", it.message) }
@@ -1161,8 +1161,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val hit = item.history.firstOrNull { it.quality == tag }
         if (hit != null) { duplicate = item to hit; return }       // 下载过：先问一下
         startDownload(item)
-        toast(if (DownloadRepo.willBurn(item, item.selected)) "✓ 已加入下载，下载完会生成弹幕版，进度在通知栏"
-              else "✓ 已加入下载，可以切到别的 App，进度在通知栏")
+        toast(if (DownloadRepo.willBurn(item, item.selected)) I18n.t("u_b7e552f6")
+              else I18n.t("u_d544953c"))
         maybeAskBattery()
     }
 
@@ -1185,9 +1185,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         toast(when {
-            n > 0 -> "✓ 已加入 $n 个下载" + if (skipped > 0) "，跳过 $skipped 个下载过的" else ""
-            skipped > 0 -> "这 $skipped 个视频都下载过了（单独点「下载」可以重新下载）"
-            else -> "没有可下载的视频"
+            n > 0 -> I18n.t("u_a5cb1ce4", n) + if (skipped > 0) I18n.t("u_c218be5f", skipped) else ""
+            skipped > 0 -> I18n.t("u_9924fd7f", skipped)
+            else -> I18n.t("u_b184d785")
         })
         if (n > 0) maybeAskBattery()
     }
@@ -1344,7 +1344,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.IO) {
             PyBridge.historyRename(rec.id, title.trim())
             afterChange()
-            withContext(Dispatchers.Main) { toast(if (title.isBlank()) "已恢复原标题" else "✓ 已重命名") }
+            withContext(Dispatchers.Main) { toast(if (title.isBlank()) I18n.t("u_1583b34f") else I18n.t("u_7d87ac61")) }
         }
     }
 
@@ -1354,7 +1354,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             PyBridge.historyMove(rec.id, sectionId)
             afterChange()
             val name = sections.firstOrNull { it.id == sectionId }?.name
-            withContext(Dispatchers.Main) { toast(if (name != null) "✓ 已移至「$name」" else "已移出分区") }
+            withContext(Dispatchers.Main) { toast(if (name != null) I18n.t("u_0f706d75", name) else I18n.t("u_77d090e6")) }
         }
     }
 
@@ -1366,7 +1366,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.IO) {
             PyBridge.parseRename(rec.id, title.trim())
             afterChange()
-            withContext(Dispatchers.Main) { toast(if (title.isBlank()) "已恢复原标题" else "✓ 已重命名") }
+            withContext(Dispatchers.Main) { toast(if (title.isBlank()) I18n.t("u_1583b34f") else I18n.t("u_7d87ac61")) }
         }
     }
 
@@ -1375,7 +1375,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             PyBridge.parseMove(rec.id, sectionId)
             afterChange()
             val name = sections.firstOrNull { it.id == sectionId }?.name
-            withContext(Dispatchers.Main) { toast(if (name != null) "✓ 已移至「$name」" else "已移出分区") }
+            withContext(Dispatchers.Main) { toast(if (name != null) I18n.t("u_0f706d75", name) else I18n.t("u_77d090e6")) }
         }
     }
 
@@ -1390,7 +1390,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             moveParse?.let { PyBridge.parseMove(it.id, id) }
             afterChange()
             withContext(Dispatchers.Main) {
-                toast("✓ 已新建${if (kind == "pan") "网盘" else "视频"}分区「${name.trim()}」" + if (moveIn != null || moveParse != null) "，已移进去" else "")
+                toast("✓ 已新建${if (kind == "pan") "网盘" else "视频I18n.t("u_7a8b7a38", name.trim()) + if (moveIn != null || moveParse != null) I18n.t("u_5e4a7cce") else "")
             }
         }
     }
@@ -1405,7 +1405,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             PyBridge.sectionHidden(s.id, hidden)
             afterChange()
             withContext(Dispatchers.Main) {
-                toast(if (hidden) "已从侧边栏移除「${s.name}」，记录还在。想找回：点分区标题右边的 +，再点「已移除」" else "「${s.name}」已放回侧边栏")
+                toast(if (hidden) I18n.t("u_18cf8303", s.name) else I18n.t("u_869444d1", s.name))
             }
         }
     }
@@ -1414,7 +1414,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.IO) {
             PyBridge.sectionDelete(s.id)
             afterChange()
-            withContext(Dispatchers.Main) { toast("已删除分区「${s.name}」，里面的记录回到所属平台的分区") }
+            withContext(Dispatchers.Main) { toast(I18n.t("u_46733fdf", s.name)) }
         }
     }
 
@@ -1445,7 +1445,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         val n = tg.addLinks(links)
         homeRequest++
-        if (n == 0) toast("已经在解析列表里了")
+        if (n == 0) toast(I18n.t("u_290769ce"))
     }
 
     // ------------------------------------------------------------ 抓评论（见 CommentUi.kt）
@@ -1460,7 +1460,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun changeYtApiKey(key: String) {
         ytApiKey = key.trim()
         prefs.edit().putString("yt_api_key", ytApiKey).apply()
-        toast(if (ytApiKey.isEmpty()) "已清空密钥，YouTube 评论改用内置方式" else "已保存密钥，YouTube 评论改用官方接口")
+        toast(if (ytApiKey.isEmpty()) I18n.t("u_73a7676a") else I18n.t("u_6ec40597"))
     }
 
     /** 每个视频上次抓的评论（重新打开「抓取评论」时直接显示）：{视频键: 结果} */
@@ -1482,7 +1482,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val j = commentJob
         if (j != null && j.running) {
             j.shown = true
-            if (j.url != url) toast("「${j.title.take(16)}」的评论还在抓，抓完再开始新的")
+            if (j.url != url) toast(I18n.t("u_9ee3d4ce", j.title.take(16)))
             return
         }
         val job = CommentJob(url, title, count)
@@ -1495,7 +1495,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val j = commentJob ?: return
         if (j.running) {
             j.shown = false
-            toast("评论在后台继续抓，抓完会提示你")
+            toast(I18n.t("u_bef89ad7"))
         } else commentJob = null
     }
 
@@ -1508,16 +1508,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         commentOpts = opts
         prefs.edit().putString("comment_opts", opts.toJson()).apply()
         job.running = true; job.stopping = false; job.error = ""; job.result = null
-        job.status = "正在获取视频信息…"; job.frac = 0f
+        job.status = I18n.t("u_95cca8c6"); job.frac = 0f
         val cb = CommentCallback { d -> viewModelScope.launch(Dispatchers.Main) { if (job.running) job.apply(d) } }
         job.cb = cb
         val app = getApplication<Application>()
         viewModelScope.launch(Dispatchers.IO) {
             val stage = java.io.File(app.cacheDir, "comments").apply { deleteRecursively(); mkdirs() }
             val r = runCatching { PyBridge.commentsFetch(job.url, opts.toJson(), stage.absolutePath, cb, ytApiKey) }
-                .getOrElse { JSONObject().put("error", it.message ?: "出错了") }
+                .getOrElse { JSONObject().put("error", it.message ?: I18n.t("u_ad118b22")) }
             val saved = if (r.has("error")) null else runCatching {
-                withContext(Dispatchers.Main) { job.status = "正在存到「下载」文件夹…"; job.frac = 0.98f }
+                withContext(Dispatchers.Main) { job.status = I18n.t("u_b20ec007"); job.frac = 0.98f }
                 saveCommentFiles(app, r)
             }
             stage.deleteRecursively()
@@ -1530,11 +1530,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         job.result = res
                         job.frac = 1f
                         rememberComments(listOf(commentKey(job.url), r.optString("key")), res)
-                        if (!job.shown) { toast("「${res.title.take(16)}」的评论已保存，在「下载/链接解析下载器/评论」"); job.shown = true }
+                        if (!job.shown) { toast(I18n.t("u_378d1a9a", res.title.take(16))); job.shown = true }
                     }
                     else -> {
-                        job.error = r.optString("error").ifEmpty { "保存文件失败：" + (saved?.exceptionOrNull()?.message ?: "") }
-                        if (!job.shown) { toast("评论没抓到：${job.error}"); job.shown = true }
+                        job.error = r.optString("error").ifEmpty { I18n.t("u_d4ea6703") + (saved?.exceptionOrNull()?.message ?: "") }
+                        if (!job.shown) { toast(I18n.t("u_aa817979", job.error)); job.shown = true }
                     }
                 }
             }

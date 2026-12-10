@@ -43,8 +43,9 @@ data class LangMeta(
 object I18n {
     private var appCtx: Context? = null
     private val cache = ConcurrentHashMap<String, Map<String, String>>()
-    private var fallbackEn: Map<String, String> = emptyMap()
-    private var currentMap: Map<String, String> = emptyMap()
+    private val rtlCodes = setOf("ar", "he", "fa", "ur", "ps", "sd", "yi", "ug", "ku", "dv")
+    @Volatile private var fallbackEn: Map<String, String> = emptyMap()
+    @Volatile private var currentMap: Map<String, String> = emptyMap()
 
     var languages: List<LangMeta> by mutableStateOf(emptyList())
         private set
@@ -65,14 +66,21 @@ object I18n {
         private set
 
     fun init(ctx: Context, savedCode: String) {
-        appCtx = ctx.applicationContext
-        if (languages.isEmpty()) {
-            languages = loadManifest(ctx.applicationContext)
-        }
-        if (fallbackEn.isEmpty()) {
-            fallbackEn = loadBundle(ctx.applicationContext, "en")
-        }
+        val app = ctx.applicationContext
+        appCtx = app
+        // Fast cold-start path: load ONLY the active language bundle synchronously.
         apply(savedCode)
+        // Defer manifest (110 entries) and English fallback off the main thread.
+        if (languages.isEmpty() || fallbackEn.isEmpty()) {
+            Thread {
+                val manifest = if (languages.isEmpty()) loadManifest(app) else languages
+                val en = if (fallbackEn.isEmpty()) loadBundle(app, "en") else fallbackEn
+                fallbackEn = en
+                if (languages.isEmpty() && manifest.isNotEmpty()) {
+                    languages = manifest
+                }
+            }.apply { isDaemon = true; start() }
+        }
     }
 
     fun apply(code: String) {
@@ -80,9 +88,10 @@ object I18n {
         val resolved = if (selectedCode == "system") resolveSystemCode() else selectedCode
         val ctx = appCtx
         val loaded = if (ctx != null) loadBundle(ctx, resolved) else emptyMap()
+        if (resolved == "en" && loaded.isNotEmpty()) fallbackEn = loaded
         activeCode = if (loaded.isNotEmpty()) resolved else "en"
         currentMap = loaded.ifEmpty { fallbackEn }
-        isRtl = languages.firstOrNull { it.code == activeCode }?.rtl == true
+        isRtl = activeCode in rtlCodes || languages.firstOrNull { it.code == activeCode }?.rtl == true
         revision++
     }
 
@@ -97,6 +106,7 @@ object I18n {
     }
 
     fun t(key: String, vararg args: Any): String {
+        @Suppress("UNUSED_VARIABLE") val rev = revision // subscribe Composables to live language changes
         var text = currentMap[key] ?: fallbackEn[key] ?: key
         args.forEachIndexed { idx, arg ->
             text = text.replace("{$idx}", arg.toString())
@@ -121,6 +131,7 @@ object I18n {
             "nb", "nn" -> "no"
             else -> lang
         }
+        if (codes.isEmpty()) return mapped.ifEmpty { "en" }
         return when {
             mapped in codes -> mapped
             "$lang-$country" in codes -> "$lang-$country"

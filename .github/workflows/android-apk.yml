@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   build-apk:
-    name: Build Android APK (arm64-v8a)
+    name: Build Signed Release APK (arm64-v8a)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -60,6 +60,23 @@ jobs:
           fi
           ls -la "$SDK_ROOT/ndk"
 
+      - name: Configure release signing keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          mkdir -p "签名密钥"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "签名密钥/link-downloader-release.jks"
+          cat > "签名密钥/keystore.properties" <<EOF
+          storeFile=link-downloader-release.jks
+          storePassword=${ANDROID_KEYSTORE_PASSWORD}
+          keyAlias=${ANDROID_KEY_ALIAS}
+          keyPassword=${ANDROID_KEY_PASSWORD}
+          EOF
+          ls -lh "签名密钥/link-downloader-release.jks"
+
       - name: Cache Gradle packages
         uses: actions/cache@v4
         with:
@@ -70,36 +87,48 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-gradle-
 
-      - name: Build Debug APK
+      - name: Build Signed Release APK
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew :app:assembleDebug --stacktrace --no-daemon
+          ./gradlew :app:assembleRelease --stacktrace --no-daemon
 
-      - name: Prepare APK artifact
+      - name: Verify APK signature & prepare artifact
         run: |
           mkdir -p dist
-          cp android/app/build/outputs/apk/debug/app-debug.apk dist/link-downloader-v2.7.0-tablet-i18n.apk
-          ls -lh dist/link-downloader-v2.7.0-tablet-i18n.apk
-          sha256sum dist/link-downloader-v2.7.0-tablet-i18n.apk
+          APK_SRC="android/app/build/outputs/apk/release/app-release.apk"
+          APK_OUT="dist/link-downloader-v2.7.0-tablet-i18n-release.apk"
+          cp "$APK_SRC" "$APK_OUT"
+          APKSIGNER="$(find "${ANDROID_HOME}/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
+          if [ -n "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --print-certs "$APK_OUT"
+          else
+            keytool -printcert -jarfile "$APK_OUT" | head -n 20
+          fi
+          ls -lh "$APK_OUT"
+          sha256sum "$APK_OUT"
+
+      - name: Clean up signing files
+        if: always()
+        run: rm -rf "签名密钥"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: link-downloader-apk
-          path: dist/link-downloader-v2.7.0-tablet-i18n.apk
+          name: link-downloader-release-apk
+          path: dist/link-downloader-v2.7.0-tablet-i18n-release.apk
           retention-days: 30
 
-      - name: Publish APK to GitHub Release
+      - name: Publish Signed Release APK to GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="v2.7.0-tablet-i18n"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/link-downloader-v2.7.0-tablet-i18n.apk --clobber
+            gh release upload "$TAG" dist/link-downloader-v2.7.0-tablet-i18n-release.apk --clobber
           else
-            gh release create "$TAG" dist/link-downloader-v2.7.0-tablet-i18n.apk \
+            gh release create "$TAG" dist/link-downloader-v2.7.0-tablet-i18n-release.apk \
               --title "v2.7.0 Tablet + 110 Languages + Onboarding" \
-              --notes "Android APK (arm64-v8a) with tablet adaptive layout, 110 languages, first-time onboarding wizard, and improved UI space usage." \
+              --notes "Signed Android Release APK (arm64-v8a) with tablet adaptive layout, 110 languages, first-time onboarding wizard, and improved UI space usage." \
               --prerelease
           fi

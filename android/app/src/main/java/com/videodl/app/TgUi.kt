@@ -43,7 +43,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val TG_PEER_KINDS = mapOf("channel" to "频道", "group" to "群组", "chat" to "群组")
+private val TG_PEER_KINDS = mapOf("channel" to I18n.t("u_b76dfd97"), "group" to I18n.t("u_4260caf1"), "chat" to I18n.t("u_4260caf1"))
 private val dateFmt = SimpleDateFormat("yyyy-MM-dd", Locale.CHINA)
 private val shortDateFmt = SimpleDateFormat("MM-dd", Locale.CHINA)
 private val yearFmt = SimpleDateFormat("yyyy", Locale.CHINA)
@@ -123,8 +123,8 @@ fun TgShareCard(s: TgShare, vm: MainViewModel) {
                     fontWeight = if (s.state == "list") FontWeight.SemiBold else FontWeight.Normal)
                 Spacer(Modifier.height(5.dp))
                 when (s.state) {
-                    "opening" -> Text("正在打开…", color = P.text3, fontSize = 13.sp)
-                    "login" -> Text("要先登录 Telegram 才能读取频道（公开频道也要）", color = P.text3, fontSize = 13.sp, lineHeight = 18.sp)
+                    "opening" -> Text(I18n.t("u_e82601e5"), color = P.text3, fontSize = 13.sp)
+                    "login" -> Text(I18n.t("u_f2fdc75c"), color = P.text3, fontSize = 13.sp, lineHeight = 18.sp)
                     "error" -> Row {
                         LIcon(LineIcons.Alert, P.err, 15.dp, Modifier.padding(top = 2.dp))
                         Spacer(Modifier.width(5.dp))
@@ -134,10 +134,10 @@ fun TgShareCard(s: TgShare, vm: MainViewModel) {
                         PlatformTag("Telegram")
                         val r = s.res
                         val kind = r?.optString("kind").orEmpty()
-                        val bits = mutableListOf((if (r?.optString("username").isNullOrEmpty()) "私有" else "") +
-                            (TG_PEER_KINDS[kind] ?: "频道"))
+                        val bits = mutableListOf((if (r?.optString("username").isNullOrEmpty()) I18n.t("u_6858674b") else "") +
+                            (TG_PEER_KINDS[kind] ?: I18n.t("u_b76dfd97")))
                         val members = r?.optInt("members") ?: 0
-                        if (members > 0) bits.add("${TgModel.fmtCount(members)} " + if (kind == "channel") "订阅者" else "成员")
+                        if (members > 0) bits.add("${TgModel.fmtCount(members)} " + if (kind == "channel") I18n.t("u_ea93bf29") else I18n.t("u_c1ee9f01"))
                         r?.optString("username")?.takeIf { it.isNotEmpty() }?.let { bits.add("@$it") }
                         Spacer(Modifier.height(4.dp))
                         Text(bits.joinToString(" · "), color = P.text3, fontSize = 12.sp, maxLines = 1,
@@ -148,17 +148,17 @@ fun TgShareCard(s: TgShare, vm: MainViewModel) {
         }
         when (s.state) {
             "opening" -> Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = { tg.remove(s) }) { Text("移除", color = P.text3) }
+                TextButton(onClick = { tg.remove(s) }) { Text(I18n.t("action_remove"), color = P.text3) }
             }
             "login" -> Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { tg.remove(s) }) { Text("移除", color = P.text3) }
-                PrimaryButton("登录 Telegram", icon = LineIcons.User) { tg.startLogin() }
+                TextButton(onClick = { tg.remove(s) }) { Text(I18n.t("action_remove"), color = P.text3) }
+                PrimaryButton(I18n.t("u_161f7245"), icon = LineIcons.User) { tg.startLogin() }
             }
             "error" -> Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { tg.remove(s) }) { Text("移除", color = P.text3) }
-                OutlineButton("重试", icon = LineIcons.Refresh) { tg.open(s) }
+                TextButton(onClick = { tg.remove(s) }) { Text(I18n.t("action_remove"), color = P.text3) }
+                OutlineButton(I18n.t("action_retry"), icon = LineIcons.Refresh) { tg.open(s) }
             }
             "list" -> TgShareBody(s, vm)
         }
@@ -176,11 +176,11 @@ private fun TgShareBody(s: TgShare, vm: MainViewModel) {
     if (about.isNotEmpty()) Text(about, fontSize = 12.sp, lineHeight = 17.sp, color = P.text3, maxLines = 2,
         overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
     r?.optString("postError")?.takeIf { it.isNotEmpty() }?.let {
-        Text("链接里的那条消息：$it", fontSize = 13.sp, color = P.err, modifier = Modifier.padding(top = 8.dp))
+        Text(I18n.t("u_14f4401e", it), fontSize = 13.sp, color = P.err, modifier = Modifier.padding(top = 8.dp))
     }
     val tabs = (if (s.list("post").isNotEmpty()) listOf("post") else emptyList()) + counts
     if (tabs.isEmpty()) {
-        Text("这里没有视频、音频或文件", fontSize = 13.sp, color = P.text3, modifier = Modifier.padding(top = 10.dp))
+        Text(I18n.t("u_51ba659f"), fontSize = 13.sp, color = P.text3, modifier = Modifier.padding(top = 10.dp))
     } else {
         Row(Modifier.fillMaxWidth().padding(top = 10.dp).horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -195,7 +195,7 @@ private fun TgShareBody(s: TgShare, vm: MainViewModel) {
     val busy = s.scanning.isNotEmpty()
     if (list.size > 30) {
         OutlinedTextField(s.filter, { s.filter = it }, singleLine = true, shape = RoundedCornerShape(12.dp),
-            placeholder = { Text("筛选：标题、说明文字里的字", fontSize = 14.sp) },
+            placeholder = { Text(I18n.t("u_539194f9"), fontSize = 14.sp) },
             leadingIcon = { LIcon(LineIcons.Search, P.text3, 18.dp) },
             modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
     }
@@ -207,24 +207,24 @@ private fun TgShareBody(s: TgShare, vm: MainViewModel) {
             Row(Modifier.clip(RoundedCornerShape(8.dp)).clickable { tg.setAll(s, !allOn) }.padding(end = 8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(allOn, { tg.setAll(s, it) }, colors = tgChecks())
-                Text("全选", fontSize = 14.sp, color = P.text)
+                Text(I18n.t("dlg_ep_all"), fontSize = 14.sp, color = P.text)
             }
             Spacer(Modifier.weight(1f))
             val size = picked.sumOf { maxOf(0L, it.size) }
-            Text(if (picked.isEmpty()) "还没有勾选" else "已选 ${picked.size} 个（${fmtSize(size)}）", fontSize = 12.sp, color = P.text3)
+            Text(if (picked.isEmpty()) I18n.t("u_c51952c4") else I18n.t("u_007eddd6", picked.size, fmtSize(size)), fontSize = 12.sp, color = P.text3)
         }
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).border(1.dp, P.border, RoundedCornerShape(12.dp))
             .padding(vertical = 4.dp)) {
             var limit by remember(s, s.kind) { mutableIntStateOf(100) }
             rows.take(limit).forEach { item -> key(item.id) { TgItemRow(s, item, vm) } }
             if (rows.size > limit) TextButton(onClick = { limit += 300 }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                Text("还有 ${rows.size - limit} 个，显示更多", color = P.text2)
+                Text(I18n.t("u_7f219af4", rows.size - limit), color = P.text2)
             }
         }
     } else if (s.kind != "post") {
         Text(when {
-            busy -> "正在扫描…"
-            scan?.done == true -> "没有找到可以下载的${TG_KIND_NAMES[s.kind]}"
+            busy -> I18n.t("u_4a5e035e")
+            scan?.done == true -> I18n.t("u_5e7c40fa", TG_KIND_NAMES[s.kind])
             else -> ""
         }, fontSize = 13.sp, color = P.text3, modifier = Modifier.padding(top = 10.dp))
     }
@@ -238,30 +238,30 @@ private fun TgShareBody(s: TgShare, vm: MainViewModel) {
             if (busy) {
                 Spark(16.dp, busy = true)
                 Spacer(Modifier.width(8.dp))
-                Text(s.scanNote.ifEmpty { "正在扫描${TG_KIND_NAMES[s.scanning]}…" }, fontSize = 13.sp, color = P.text2,
+                Text(s.scanNote.ifEmpty { I18n.t("u_7fd6e4e3", TG_KIND_NAMES[s.scanning]) }, fontSize = 13.sp, color = P.text2,
                     modifier = Modifier.weight(1f))
-                TextButton(onClick = { tg.stopScan(s) }) { Text("停止", color = P.text2) }
+                TextButton(onClick = { tg.stopScan(s) }) { Text(I18n.t("u_a17f70a8"), color = P.text2) }
             } else if (!done) {
                 Column(Modifier.weight(1f)) {
-                    Text("已扫描 $loaded / $total（从最新的开始）", fontSize = 12.sp, color = P.text3)
+                    Text(I18n.t("u_0354810d", loaded, total), fontSize = 12.sp, color = P.text3)
                     Spacer(Modifier.height(6.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlineButton("继续扫描 ${minOf(TG_BATCH, left).takeIf { it > 0 } ?: TG_BATCH} 个") { tg.scan(s, s.kind, TG_BATCH) }
-                        if (left > TG_BATCH) OutlineButton("全部（还有 $left 个）") { tg.scan(s, s.kind, 0) }
+                        OutlineButton(I18n.t("u_77d800db", minOf(TG_BATCH, left).takeIf { it > 0 } ?: TG_BATCH)) { tg.scan(s, s.kind, TG_BATCH) }
+                        if (left > TG_BATCH) OutlineButton(I18n.t("u_e7db0f66", left)) { tg.scan(s, s.kind, 0) }
                     }
                 }
             } else if (loaded > 0) {
-                Text("已扫描全部 $loaded 个", fontSize = 12.sp, color = P.text3)
+                Text(I18n.t("u_566b598f", loaded), fontSize = 12.sp, color = P.text3)
             }
         }
     }
     Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         RoundIcon(LineIcons.X, { tg.remove(s) }, size = 38.dp, iconSize = 19.dp)
         Spacer(Modifier.width(6.dp))
-        Text(if (s.adding) "正在添加…" else "存到 下载/${Storage.FOLDER}/Telegram", fontSize = 12.sp,
+        Text(if (s.adding) I18n.t("u_12c5c83f") else I18n.t("u_91a2b170", Storage.FOLDER), fontSize = 12.sp,
             color = if (s.adding) P.brand else P.text4, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         Spacer(Modifier.width(6.dp))
-        PrimaryButton(if (picked.size > 1) "下载 ${picked.size} 个" else "下载", icon = LineIcons.Download,
+        PrimaryButton(if (picked.size > 1) I18n.t("u_926302cf", picked.size) else I18n.t("set_cat_download"), icon = LineIcons.Download,
             enabled = picked.isNotEmpty() && !s.adding) { tg.download(s) }
     }
 }
@@ -295,22 +295,22 @@ private fun TgItemRow(s: TgShare, it: TgItem, vm: MainViewModel) {
                     Text(bits.joinToString(" · "), fontSize = 12.sp, color = P.text3, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false))
                     when (it.state) {
-                        "done" -> Text("  已下载", fontSize = 12.sp, color = P.ok, maxLines = 1)
-                        "queued" -> Text("  已加入下载", fontSize = 12.sp, color = P.brand, maxLines = 1)
+                        "done" -> Text(I18n.t("u_46705e3c"), fontSize = 12.sp, color = P.ok, maxLines = 1)
+                        "queued" -> Text(I18n.t("u_cba11d07"), fontSize = 12.sp, color = P.brand, maxLines = 1)
                     }
                 }
             }
         }
         DropdownMenu(menu, { menu = false }, containerColor = P.surface, shape = RoundedCornerShape(14.dp)) {
             val url = s.messageUrl(it)
-            DropdownMenuItem(text = { Text("只勾选这一个", color = P.text, fontSize = 15.sp) },
+            DropdownMenuItem(text = { Text(I18n.t("u_cadcf320"), color = P.text, fontSize = 15.sp) },
                 leadingIcon = { LIcon(LineIcons.Check, P.text2, 19.dp) }, onClick = { menu = false; vm.tg.only(s, it) })
-            if (it.caption.isNotEmpty()) DropdownMenuItem(text = { Text(if (it.open) "收起说明文字" else "展开说明文字", color = P.text, fontSize = 15.sp) },
+            if (it.caption.isNotEmpty()) DropdownMenuItem(text = { Text(if (it.open) I18n.t("u_e9df20df") else I18n.t("u_905f76d2"), color = P.text, fontSize = 15.sp) },
                 leadingIcon = { LIcon(LineIcons.FileText, P.text2, 19.dp) }, onClick = { menu = false; it.open = !it.open })
-            DropdownMenuItem(text = { Text("复制消息链接", color = P.text, fontSize = 15.sp) },
+            DropdownMenuItem(text = { Text(I18n.t("u_c0aab1cb"), color = P.text, fontSize = 15.sp) },
                 leadingIcon = { LIcon(LineIcons.Copy, P.text2, 19.dp) },
-                onClick = { menu = false; copyText(ctx, url); vm.toast("已复制") })
-            DropdownMenuItem(text = { Text("在 Telegram 里打开", color = P.text, fontSize = 15.sp) },
+                onClick = { menu = false; copyText(ctx, url); vm.toast(I18n.t("u_e381a576")) })
+            DropdownMenuItem(text = { Text(I18n.t("u_6a1ec812"), color = P.text, fontSize = 15.sp) },
                 leadingIcon = { LIcon(LineIcons.External, P.text2, 19.dp) }, onClick = { menu = false; openUrl(ctx, url) })
         }
     }
@@ -334,52 +334,52 @@ fun TgLoginDialog(l: TgLogin, vm: MainViewModel) {
     var apiId by remember(l) { mutableStateOf("") }
     var apiHash by remember(l) { mutableStateOf("") }
     AlertDialog(onDismissRequest = { tg.cancelLogin() }, containerColor = P.surface, shape = RoundedCornerShape(22.dp),
-        title = { Text("登录 Telegram", color = P.text, fontSize = 18.sp) },
+        title = { Text(I18n.t("u_161f7245"), color = P.text, fontSize = 18.sp) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 when {
                     l.stage == "password" -> {
-                        Text("这个账号开了两步验证，请输入你设置的密码" + (if (l.hint.isNotEmpty()) "（提示：${l.hint}）" else "") + "。",
+                        Text(I18n.t("u_a7756a65") + (if (l.hint.isNotEmpty()) I18n.t("u_599fc394", l.hint) else "") + "。",
                             fontSize = 14.sp, color = P.text2, lineHeight = 20.sp)
                         Spacer(Modifier.height(10.dp))
                         OutlinedTextField(pw, { pw = it }, singleLine = true, shape = RoundedCornerShape(12.dp),
-                            placeholder = { Text("两步验证密码") }, visualTransformation = PasswordVisualTransformation(),
+                            placeholder = { Text(I18n.t("u_4e69e7dd")) }, visualTransformation = PasswordVisualTransformation(),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.fillMaxWidth())
                     }
                     l.mode == "api" -> {
                         val st = tg.status
-                        Text((if (st.optBoolean("builtinApi")) "软件里已经内置了 API 凭据，一般不用改。"
-                            else "Telegram 要求每个软件用自己的「API 凭据」登录，这个版本里没有内置，需要申请一个（免费）：") +
-                            "\n在电脑浏览器打开 my.telegram.org，用 Telegram 手机号登录（验证码发到 Telegram App 里）→ " +
-                            "API development tools → 应用名随便填，平台选 Android → 把 api_id 和 api_hash 填到下面。",
+                        Text((if (st.optBoolean("builtinApi")) I18n.t("u_16ecd1e1")
+                            else I18n.t("u_08984dfe")) +
+                            I18n.t("u_28d61e78") +
+                            I18n.t("u_01163519"),
                             fontSize = 13.sp, color = P.text2, lineHeight = 19.sp)
                         Spacer(Modifier.height(10.dp))
                         OutlinedTextField(apiId, { apiId = it.filter { c -> c.isDigit() }.take(12) }, singleLine = true,
-                            shape = RoundedCornerShape(12.dp), placeholder = { Text("api_id（数字）") },
+                            shape = RoundedCornerShape(12.dp), placeholder = { Text(I18n.t("u_53eb2f1b")) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
                         Spacer(Modifier.height(8.dp))
                         OutlinedTextField(apiHash, { apiHash = it.trim().take(40) }, singleLine = true, shape = RoundedCornerShape(12.dp),
-                            placeholder = { Text("api_hash（32 位）") }, modifier = Modifier.fillMaxWidth())
+                            placeholder = { Text(I18n.t("u_a560c21c")) }, modifier = Modifier.fillMaxWidth())
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            TextButton(onClick = { openUrl(ctx, "https://my.telegram.org/apps") }) { Text("打开 my.telegram.org", color = P.accent) }
+                            TextButton(onClick = { openUrl(ctx, "https://my.telegram.org/apps") }) { Text(I18n.t("u_756f0e9f"), color = P.accent) }
                             if (st.optBoolean("builtinApi") && st.optBoolean("customApi"))
-                                TextButton(onClick = { tg.setApi(l, "", "", reset = true) }) { Text("改回内置的", color = P.text2) }
+                                TextButton(onClick = { tg.setApi(l, "", "", reset = true) }) { Text(I18n.t("u_c0a1ed49"), color = P.text2) }
                         }
                     }
                     l.mode == "qr" -> {
                         Box(Modifier.size(220.dp).align(Alignment.CenterHorizontally).clip(RoundedCornerShape(14.dp))
                             .background(Color.White), contentAlignment = Alignment.Center) {
                             val img = l.qr
-                            if (img != null) Image(img, "登录二维码", Modifier.size(200.dp), contentScale = ContentScale.Fit,
+                            if (img != null) Image(img, I18n.t("u_c78c5405"), Modifier.size(200.dp), contentScale = ContentScale.Fit,
                                 filterQuality = FilterQuality.None)
                             else Spark(34.dp, busy = true)
                         }
                         Spacer(Modifier.height(10.dp))
-                        Text("用另一台已经登录 Telegram 的手机或平板扫码：设置 → 设备 → 连接桌面设备。" +
-                            "这台手机扫不了自己的屏幕，只有一台手机时请用手机号登录。", fontSize = 13.sp, color = P.text3, lineHeight = 19.sp)
+                        Text(I18n.t("u_9c4f2468") +
+                            I18n.t("u_d66aa5b7"), fontSize = 13.sp, color = P.text3, lineHeight = 19.sp)
                     }
                     else -> {
-                        Text("手机号（带国家代码；中国大陆的 11 位号码可以直接填）", fontSize = 13.sp, color = P.text3)
+                        Text(I18n.t("u_c2078f08"), fontSize = 13.sp, color = P.text3)
                         Spacer(Modifier.height(6.dp))
                         OutlinedTextField(phone, { phone = it.take(24) }, singleLine = true, shape = RoundedCornerShape(12.dp),
                             placeholder = { Text("+86 138 0000 0000") }, enabled = l.stage != "code",
@@ -387,18 +387,18 @@ fun TgLoginDialog(l: TgLogin, vm: MainViewModel) {
                         if (l.stage == "code") {
                             Spacer(Modifier.height(10.dp))
                             Text(when (l.codeVia) {
-                                "sms" -> "验证码已通过短信发到这个号码"
-                                "call" -> "Telegram 会打电话告诉你验证码"
-                                "email" -> "验证码已发到这个账号绑定的邮箱"
-                                "fragment" -> "验证码已发到 Fragment 的匿名号码"
-                                else -> "验证码已发到这个号码登录着的 Telegram App 里（不是短信）：切到 Telegram 看一下，再回来填"
-                            } + if (l.codeLen > 0) "（${l.codeLen} 位）" else "", fontSize = 13.sp, color = P.text2, lineHeight = 19.sp)
+                                "sms" -> I18n.t("u_261b4ea0")
+                                "call" -> I18n.t("u_988c5757")
+                                "email" -> I18n.t("u_83839af6")
+                                "fragment" -> I18n.t("u_d481a06b")
+                                else -> I18n.t("u_993257e1")
+                            } + if (l.codeLen > 0) I18n.t("u_7deb47eb", l.codeLen) else "", fontSize = 13.sp, color = P.text2, lineHeight = 19.sp)
                             Spacer(Modifier.height(6.dp))
                             OutlinedTextField(code, { code = it.filter { c -> c.isLetterOrDigit() }.take(16) }, singleLine = true,
-                                shape = RoundedCornerShape(12.dp), placeholder = { Text("验证码") },
+                                shape = RoundedCornerShape(12.dp), placeholder = { Text(I18n.t("u_3e3d59a2")) },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
                             if (l.nextVia.isNotEmpty()) TextButton(onClick = { tg.resendCode(l) }) {
-                                Text(when (l.nextVia) { "sms" -> "改发短信"; "call" -> "改打电话"; else -> "重新发送" }, color = P.text2)
+                                Text(when (l.nextVia) { "sms" -> I18n.t("u_ef1a35f5"); "call" -> I18n.t("u_ce6dd23c"); else -> I18n.t("u_a4e6f10b") }, color = P.text2)
                             }
                         }
                     }
@@ -408,29 +408,29 @@ fun TgLoginDialog(l: TgLogin, vm: MainViewModel) {
                     Text(l.status, fontSize = 13.sp, color = if (l.error) P.err else P.text2, lineHeight = 18.sp)
                 }
                 Spacer(Modifier.height(8.dp))
-                Text("登录信息加密保存在本机 App 里（密钥由 Android Keystore 保管），只用来读取你打开的频道和下载文件，" +
-                    "不会发消息、不会改动账号。在 Telegram 的「设备」里可以随时退出这次登录。", fontSize = 12.sp, color = P.text4, lineHeight = 17.sp)
+                Text(I18n.t("u_c7cefc1b") +
+                    I18n.t("u_a55a204a"), fontSize = 12.sp, color = P.text4, lineHeight = 17.sp)
                 if (l.stage != "password") Row {
-                    if (l.mode != "phone") TextButton(onClick = { tg.setMode(l, "phone") }) { Text("手机号登录", color = P.text2, fontSize = 13.sp) }
-                    if (l.mode != "qr") TextButton(onClick = { tg.setMode(l, "qr") }) { Text("扫码登录", color = P.text2, fontSize = 13.sp) }
-                    if (l.mode != "api") TextButton(onClick = { tg.setMode(l, "api") }) { Text("API 凭据", color = P.text2, fontSize = 13.sp) }
+                    if (l.mode != "phone") TextButton(onClick = { tg.setMode(l, "phone") }) { Text(I18n.t("u_8e3a1c5e"), color = P.text2, fontSize = 13.sp) }
+                    if (l.mode != "qr") TextButton(onClick = { tg.setMode(l, "qr") }) { Text(I18n.t("u_22e398e5"), color = P.text2, fontSize = 13.sp) }
+                    if (l.mode != "api") TextButton(onClick = { tg.setMode(l, "api") }) { Text(I18n.t("u_ec4aaa77"), color = P.text2, fontSize = 13.sp) }
                 }
             }
         },
         confirmButton = {
             when {
                 l.stage == "password" -> TextButton(enabled = pw.isNotEmpty() && !l.busy, onClick = { tg.password(l, pw) }) {
-                    Text("确定", color = P.accent) }
+                    Text(I18n.t("u_f526c899"), color = P.accent) }
                 l.mode == "api" -> TextButton(enabled = apiId.isNotEmpty() && apiHash.length >= 32, onClick = { tg.setApi(l, apiId, apiHash) }) {
-                    Text("保存", color = P.accent) }
-                l.mode == "qr" -> if (l.error) TextButton(onClick = { tg.requestQr(l) }) { Text("重试", color = P.accent) }
+                    Text(I18n.t("action_save"), color = P.accent) }
+                l.mode == "qr" -> if (l.error) TextButton(onClick = { tg.requestQr(l) }) { Text(I18n.t("action_retry"), color = P.accent) }
                 l.stage == "code" -> TextButton(enabled = code.isNotEmpty() && !l.busy, onClick = { tg.signIn(l, code) }) {
-                    Text("登录", color = P.accent) }
+                    Text(I18n.t("action_login"), color = P.accent) }
                 else -> TextButton(enabled = phone.isNotBlank() && !l.busy, onClick = { tg.sendCode(l, phone) }) {
-                    Text("发送验证码", color = P.accent) }
+                    Text(I18n.t("u_42e8edb2"), color = P.accent) }
             }
         },
-        dismissButton = { TextButton(onClick = { tg.cancelLogin() }) { Text("取消", color = P.text2) } })
+        dismissButton = { TextButton(onClick = { tg.cancelLogin() }) { Text(I18n.t("action_cancel"), color = P.text2) } })
 }
 
 // ================================================================ 我加入的频道和群组
@@ -440,9 +440,9 @@ fun TgPickerDialog(p: TgPicker, vm: MainViewModel) {
     Dialog(onDismissRequest = { vm.tg.picker = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize(), color = P.bg) {
             Column(Modifier.fillMaxSize().systemBarsPadding()) {
-                TopBar("我加入的频道和群组", { vm.tg.picker = null })
+                TopBar(I18n.t("u_b6c66d28"), { vm.tg.picker = null })
                 OutlinedTextField(p.search, { p.search = it }, singleLine = true, shape = RoundedCornerShape(12.dp),
-                    placeholder = { Text("搜索名称或 @用户名") }, leadingIcon = { LIcon(LineIcons.Search, P.text3, 18.dp) },
+                    placeholder = { Text(I18n.t("u_c1b4c6d6")) }, leadingIcon = { LIcon(LineIcons.Search, P.text3, 18.dp) },
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp))
                 val list = p.dialogs
                 val q = p.search.trim().lowercase().removePrefix("@")
@@ -452,9 +452,9 @@ fun TgPickerDialog(p: TgPicker, vm: MainViewModel) {
                         list == null -> Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
                             Spark(30.dp, busy = true)
                             Spacer(Modifier.height(10.dp))
-                            Text("正在读取…", color = P.text3, fontSize = 14.sp)
+                            Text(I18n.t("u_fcabadb2"), color = P.text3, fontSize = 14.sp)
                         }
-                        list.isEmpty() -> Text("这个账号还没有加入任何频道或群组", color = P.text3, fontSize = 14.sp,
+                        list.isEmpty() -> Text(I18n.t("u_2ef9c312"), color = P.text3, fontSize = 14.sp,
                             modifier = Modifier.padding(20.dp))
                         else -> LazyColumn(contentPadding = PaddingValues(vertical = 8.dp)) {
                             val shown = if (q.isEmpty()) list else list.filter {
@@ -475,8 +475,8 @@ fun TgPickerDialog(p: TgPicker, vm: MainViewModel) {
                                     Column(Modifier.weight(1f)) {
                                         Text(d.optString("title"), fontSize = 15.sp, color = P.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         val user = d.optString("username")
-                                        val bits = listOfNotNull((if (user.isEmpty()) "私有" else "") + (TG_PEER_KINDS[d.optString("kind")] ?: "频道"),
-                                            d.optInt("members").takeIf { it > 0 }?.let { "${TgModel.fmtCount(it)} 人" },
+                                        val bits = listOfNotNull((if (user.isEmpty()) I18n.t("u_6858674b") else "") + (TG_PEER_KINDS[d.optString("kind")] ?: I18n.t("u_b76dfd97")),
+                                            d.optInt("members").takeIf { it > 0 }?.let { I18n.t("u_2c67aad5", TgModel.fmtCount(it)) },
                                             if (user.isNotEmpty()) "@$user" else null)
                                         Text(bits.joinToString(" · "), fontSize = 12.sp, color = P.text3, maxLines = 1,
                                             overflow = TextOverflow.Ellipsis)
@@ -487,8 +487,8 @@ fun TgPickerDialog(p: TgPicker, vm: MainViewModel) {
                     }
                 }
                 Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (list != null) "共 ${list.size} 个" else "", fontSize = 13.sp, color = P.text3, modifier = Modifier.weight(1f))
-                    PrimaryButton(if (p.checked.size > 1) "打开 ${p.checked.size} 个" else "打开", enabled = p.checked.isNotEmpty()) {
+                    Text(if (list != null) I18n.t("u_0eeb3d9c", list.size) else "", fontSize = 13.sp, color = P.text3, modifier = Modifier.weight(1f))
+                    PrimaryButton(if (p.checked.size > 1) I18n.t("u_8432e06e", p.checked.size) else I18n.t("action_open"), enabled = p.checked.isNotEmpty()) {
                         vm.tg.openPicked(p)
                     }
                 }
@@ -508,22 +508,22 @@ fun TgAccountRows(vm: MainViewModel) {
     val user = st.optJSONObject("user")
     val logged = st.optBoolean("loggedIn") && user != null
     SettingsRow(LineIcons.BrandTelegram, "Telegram", when {
-        !PanEngine.alive -> PanEngine.error.ifEmpty { "解析组件正在启动…" }
-        logged -> "已登录：" + listOf(user!!.optString("name"), user.optString("username").let { if (it.isNotEmpty()) "@$it" else "" },
-            user.optString("phone"), if (user.optBoolean("premium")) "Premium 会员" else "").filter { it.isNotEmpty() }.joinToString(" · ")
-        else -> "解析频道、群组里的视频和音频要先登录（公开频道也要）"
+        !PanEngine.alive -> PanEngine.error.ifEmpty { I18n.t("u_db9ca00c") }
+        logged -> I18n.t("u_2d5ec680") + listOf(user!!.optString("name"), user.optString("username").let { if (it.isNotEmpty()) "@$it" else "" },
+            user.optString("phone"), if (user.optBoolean("premium")) I18n.t("u_270464f7") else "").filter { it.isNotEmpty() }.joinToString(" · ")
+        else -> I18n.t("u_a1ab51bf")
     }, subtitleColor = if (logged) P.ok else null, divider = logged,
         onClick = { if (logged) confirm = true else tg.startLogin() }) {
-        Text(if (logged) "退出" else "登录", color = if (logged) P.text3 else P.accent, fontSize = 14.sp)
+        Text(if (logged) I18n.t("u_feecb1e6") else I18n.t("action_login"), color = if (logged) P.text3 else P.accent, fontSize = 14.sp)
     }
-    if (logged) SettingsRow(LineIcons.List, "我加入的频道和群组", "私有频道没有公开链接：在这里直接选", divider = false,
+    if (logged) SettingsRow(LineIcons.List, I18n.t("u_b6c66d28"), I18n.t("u_80ec1881"), divider = false,
         subtitleIsTip = true, onClick = { tg.openPicker() }) {
         LIcon(LineIcons.ChevronRight, P.text3, 18.dp)
     }
     if (confirm) AlertDialog(onDismissRequest = { confirm = false }, containerColor = P.surface, shape = RoundedCornerShape(22.dp),
-        title = { Text("退出 Telegram 登录？", color = P.text, fontSize = 18.sp) },
-        text = { Text("本机保存的登录信息会被删除，Telegram 的「设备」列表里也不会再有这台手机。正在下载的 Telegram 文件会暂停，" +
-            "重新登录后可以继续。", color = P.text2, fontSize = 14.sp) },
-        confirmButton = { TextButton(onClick = { confirm = false; tg.logout() }) { Text("退出", color = P.err) } },
-        dismissButton = { TextButton(onClick = { confirm = false }) { Text("取消", color = P.text2) } })
+        title = { Text(I18n.t("u_12d5c0cb"), color = P.text, fontSize = 18.sp) },
+        text = { Text(I18n.t("u_ade357ca") +
+            I18n.t("u_462e771d"), color = P.text2, fontSize = 14.sp) },
+        confirmButton = { TextButton(onClick = { confirm = false; tg.logout() }) { Text(I18n.t("u_feecb1e6"), color = P.err) } },
+        dismissButton = { TextButton(onClick = { confirm = false }) { Text(I18n.t("action_cancel"), color = P.text2) } })
 }

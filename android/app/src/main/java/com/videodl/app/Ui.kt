@@ -3,6 +3,13 @@ package com.videodl.app
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.layout.Layout
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.EaseOutCubic
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -128,7 +135,9 @@ fun LIcon(icon: ImageVector, tint: Color = P.text2, size: Dp = 20.dp, modifier: 
 @Composable
 fun CardBox(modifier: Modifier = Modifier, radius: Dp = 14.dp, padding: Dp = 11.dp, content: @Composable ColumnScope.() -> Unit) {
     Surface(shape = RoundedCornerShape(radius), color = P.surface, border = BorderStroke(1.dp, P.border),
-        modifier = modifier.fillMaxWidth()) { Column(Modifier.padding(padding), content = content) }
+        modifier = modifier.fillMaxWidth().animateContentSize(spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessMediumLow))) {
+        Column(Modifier.padding(padding), content = content)
+    }
 }
 
 /** 平台标签：彩色小圆点 + 平台名 */
@@ -155,7 +164,9 @@ fun Tag(text: String, bg: Color, fg: Color, onClick: (() -> Unit)? = null) {
 fun PrimaryButton(text: String, modifier: Modifier = Modifier, icon: ImageVector? = null, enabled: Boolean = true,
                   color: Color? = null, onClick: () -> Unit) {
     val bg = color ?: if (enabled) P.primary else P.primaryOff
-    Row(modifier.clip(CircleShape).background(bg).clickable(enabled = enabled, onClick = onClick)
+    val interaction = remember { MutableInteractionSource() }
+    Row(modifier.pressScale(interaction, enabled).clip(CircleShape).background(bg)
+        .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick)
         .padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center) {
         if (icon != null) { LIcon(icon, if (color != null) Color.White else P.onPrimary, 16.dp); Spacer(Modifier.width(5.dp)) }
@@ -168,7 +179,9 @@ fun PrimaryButton(text: String, modifier: Modifier = Modifier, icon: ImageVector
 @Composable
 fun OutlineButton(text: String, modifier: Modifier = Modifier, icon: ImageVector? = null, color: Color = P.text,
                   onClick: () -> Unit) {
-    Row(modifier.clip(CircleShape).border(1.dp, P.borderStrong, CircleShape).clickable(onClick = onClick)
+    val interaction = remember { MutableInteractionSource() }
+    Row(modifier.pressScale(interaction).clip(CircleShape).border(1.dp, P.borderStrong, CircleShape)
+        .clickable(interactionSource = interaction, indication = null, onClick = onClick)
         .padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
         if (icon != null) { LIcon(icon, color, 15.dp); Spacer(Modifier.width(5.dp)) }
         Text(text, color = color, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -190,9 +203,10 @@ fun RoundIcon(icon: ImageVector, onClick: () -> Unit, style: String = "ghost", s
         "accent" -> P.onAccent
         else -> if (enabled) P.text2 else P.text4
     }
-    Box(modifier.size(size).clip(CircleShape).background(bg)
+    val interaction = remember { MutableInteractionSource() }
+    Box(modifier.pressScale(interaction, enabled, pressedScale = 0.91f).size(size).clip(CircleShape).background(bg)
         .then(if (style == "outline") Modifier.border(1.dp, P.borderStrong, CircleShape) else Modifier)
-        .clickable(enabled = enabled, onClick = onClick), contentAlignment = Alignment.Center) {
+        .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick), contentAlignment = Alignment.Center) {
         LIcon(icon, fg, iconSize)
     }
 }
@@ -201,6 +215,11 @@ fun RoundIcon(icon: ImageVector, onClick: () -> Unit, style: String = "ghost", s
 @Composable
 fun ProgressLine(progress: Float, color: Color, modifier: Modifier = Modifier, indeterminate: Boolean = false, height: Dp = 5.dp) {
     var t by remember { mutableFloatStateOf(0f) }
+    val smoothProgress by animateFloatAsState(
+        targetValue = progress.coerceIn(0f, 1f),
+        animationSpec = tween(220, easing = EaseOutCubic),
+        label = "progressLine",
+    )
     LaunchedEffect(indeterminate) {
         if (!indeterminate) return@LaunchedEffect
         val start = withFrameNanos { it }
@@ -210,7 +229,7 @@ fun ProgressLine(progress: Float, color: Color, modifier: Modifier = Modifier, i
     Canvas(modifier.fillMaxWidth().height(height)) {
         val r = CornerRadius(this.size.height / 2)
         drawRoundRect(track, cornerRadius = r)
-        if (progress > 0f) drawRoundRect(color, size = Size(maxOf(this.size.height, this.size.width * progress.coerceIn(0f, 1f)),
+        if (smoothProgress > 0f) drawRoundRect(color, size = Size(maxOf(this.size.height, this.size.width * smoothProgress),
             this.size.height), cornerRadius = r)
         if (indeterminate) {
             val seg = this.size.width * 0.28f
@@ -328,7 +347,7 @@ fun ToastHost(message: String, seq: Int, bottom: Dp) {
         visible = false
     }
     Box(Modifier.fillMaxSize().padding(bottom = bottom, start = 20.dp, end = 20.dp), contentAlignment = Alignment.BottomCenter) {
-        AnimatedVisibility(visible, enter = fadeIn() + slideInVertically { it / 3 }, exit = fadeOut() + slideOutVertically { it / 3 }) {
+        AnimatedVisibility(visible, enter = Motion.toastEnter, exit = Motion.toastExit) {
             Row(Modifier.clip(RoundedCornerShape(14.dp)).background(P.tooltip).padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 val lower = shown.lowercase()

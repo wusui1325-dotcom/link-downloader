@@ -129,7 +129,7 @@ object DownloadRepo {
                     }
                     val files = r.getJSONArray("files").let { a -> List(a.length()) { File(a.getString(it)) } }
                     val stop = { task.isCancelled }
-                    if (stop()) throw CancellationException("已取消")
+                    if (stop()) throw CancellationException(I18n.t("status_cancelled"))
                     if (r.optBoolean("gallery")) {
                         saveGallery(task, r, files, stop)
                         return@withPermit
@@ -174,20 +174,20 @@ object DownloadRepo {
                             output = burned.first
                             danmakuXml = burned.second
                             ext = "mp4"
-                            name = "$base [弹幕版].mp4"
+                            name = I18n.t("u_f440f227", base)
                             withContext(Dispatchers.Main) { task.burned = true }
                         } catch (e: CancellationException) {
-                            setStatus(task, "cancelled", "已取消")
+                            setStatus(task, "cancelled", I18n.t("status_cancelled"))
                             return@withPermit
                         } catch (e: Exception) {
                             withContext(Dispatchers.Main) {
-                                task.note = listOf(task.note, "弹幕版生成失败，已保存原视频（${e.message ?: e.javaClass.simpleName}）")
+                                task.note = listOf(task.note, I18n.t("u_d7ccda05", e.message ?: e.javaClass.simpleName))
                                     .filter { it.isNotEmpty() }.joinToString("；")
                             }
                         }
                     }
 
-                    if (stop()) throw CancellationException("已取消")
+                    if (stop()) throw CancellationException(I18n.t("status_cancelled"))
                     setStatus(task, "saving")
                     task.mime = Storage.mimeOf(ext)
                     val uri = Storage.saveToDownloads(app, output, name, task.mime, isCancelled = stop)
@@ -220,17 +220,17 @@ object DownloadRepo {
                         task.progress = 1f
                         task.status = "done"
                         val extras = listOfNotNull(
-                            if (task.burned) "弹幕版" else null,
-                            if (subCount > 0) "$subCount 个字幕" else null,
+                            if (task.burned) I18n.t("composer_danmaku") else null,
+                            if (subCount > 0) I18n.t("u_03dfa352", subCount) else null,
                             if (coverOk) "封面" else null,
                         )
-                        onMessage?.invoke("✓ 已保存到「下载/${Storage.FOLDER}」" +
+                        onMessage?.invoke(I18n.t("u_076fa8e0", Storage.FOLDER) +
                             if (extras.isNotEmpty()) "（${extras.joinToString("、")}）" else "")
                         onDone?.invoke(task)
                     }
                     Notifier.done(app, task)
                 } catch (e: CancellationException) {
-                    setStatus(task, "cancelled", "已取消")
+                    setStatus(task, "cancelled", I18n.t("status_cancelled"))
                 } catch (e: Exception) {
                     setStatus(task, "failed", e.message ?: e.javaClass.simpleName)
                     Notifier.failed(app, task)
@@ -249,7 +249,7 @@ object DownloadRepo {
         var first: Uri? = null
         var total = 0L
         for (f in files) {
-            if (stop()) throw CancellationException("已取消")
+            if (stop()) throw CancellationException(I18n.t("status_cancelled"))
             val mime = Storage.mimeOf(f.extension)
             val uri = Storage.saveToPictures(app, f, folder, if (files.size > 1) f.name else "$title.${f.extension}", mime, stop)
             if (first == null) { first = uri; task.mime = mime }
@@ -266,7 +266,7 @@ object DownloadRepo {
             task.total = total
             task.progress = 1f
             task.status = "done"
-            onMessage?.invoke("✓ 已保存 $count 张图片到相册「${Storage.FOLDER}" + (if (folder.isNotEmpty()) "/$folder" else "") + "」")
+            onMessage?.invoke(I18n.t("u_3f983edb", count, Storage.FOLDER) + (if (folder.isNotEmpty()) "/$folder" else "") + "」")
             onDone?.invoke(task)
         }
         Notifier.done(app, task)
@@ -274,25 +274,25 @@ object DownloadRepo {
 
     /** 返回 (弹幕版视频, 原始弹幕 XML) */
     private suspend fun burnDanmaku(task: DownloadTask, work: File, video: File, videoStreamBytes: Long): Pair<File, File> {
-        if (burnLock.isLocked) withContext(Dispatchers.Main) { task.stage = "等前一个弹幕版生成完"; task.progress = 0f }
+        if (burnLock.isLocked) withContext(Dispatchers.Main) { task.stage = I18n.t("u_3ded2e20"); task.progress = 0f }
         return burnLock.withLock {
-            if (task.callback?.cancelled == true) throw CancellationException("已取消")
+            if (task.callback?.cancelled == true) throw CancellationException(I18n.t("status_cancelled"))
             burnDanmakuNow(task, work, video, videoStreamBytes)
         }
     }
 
     private suspend fun burnDanmakuNow(task: DownloadTask, work: File, video: File, videoStreamBytes: Long): Pair<File, File> {
-        withContext(Dispatchers.Main) { task.stage = "获取弹幕"; task.progress = 0f }
+        withContext(Dispatchers.Main) { task.stage = I18n.t("u_cff1b9d5"); task.progress = 0f }
         val dm = PyBridge.danmakuPrepare(task.item.key, task.optIndex, File(work, "dm").absolutePath)
         if (dm.has("error")) error(dm.getString("error"))
         val layout = DanmakuBurner.loadLayout(File(dm.getString("layout")))
         val out = File(work, "danmaku.mp4")
-        withContext(Dispatchers.Main) { task.stage = "${layout.items.size} 条弹幕" }
+        withContext(Dispatchers.Main) { task.stage = I18n.t("u_fa849fc6", layout.items.size) }
         val want = danmakuFps
-        withContext(Dispatchers.Main) { task.stage = "${layout.items.size} 条弹幕 · ${want} 帧" }
+        withContext(Dispatchers.Main) { task.stage = I18n.t("u_327ca479", layout.items.size, want) }
         val got = DanmakuBurner.burn(app, video, out, layout, videoStreamBytes, want, danmakuHevc, danmakuPreferFps,
             onPlan = { plan ->       // 实际用的方案（可能和想要的不一样：降了帧率 / 分辨率、换了 H.265）
-                task.stage = "${layout.items.size} 条弹幕 · ${plan.fps} 帧" +
+                task.stage = I18n.t("u_327ca479", layout.items.size, plan.fps) +
                     (if (plan.outH != 0 && plan.note.contains("降为")) " · ${DanmakuGl.resLabel(minOf(plan.outW, plan.outH))}" else "") +
                     (if (plan.hevc) " · H.265" else "")
             },
@@ -310,7 +310,7 @@ object DownloadRepo {
     fun saveCover(item: VideoItem, safeTitle: String, work: File): Boolean = runCatching {
         val r = PyBridge.cover(item.key, File(work, "cover").absolutePath)
         if (r.has("error")) error(r.getString("error"))
-        Storage.saveCover(app, File(r.getString("path")), "$safeTitle [封面]")
+        Storage.saveCover(app, File(r.getString("path")), I18n.t("u_13aab4f5", safeTitle))
         true
     }.getOrDefault(false)
 

@@ -112,7 +112,7 @@ private fun rowPad(lineHeight: TextUnit): Dp = with(LocalDensity.current) { ((RO
 
 /** 打开下载好的网盘文件：先让系统登记到媒体库，再用对应的 App 打开 */
 fun openPanFile(ctx: Context, path: String, vm: MainViewModel) {
-    if (!File(path).exists()) { vm.toast("文件已被移动或删除"); return }
+    if (!File(path).exists()) { vm.toast(I18n.t("u_b89574ef")); return }
     val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(path.substringAfterLast('.', "").lowercase()) ?: "*/*"
     val main = Handler(Looper.getMainLooper())
     MediaScannerConnection.scanFile(ctx, arrayOf(path), arrayOf(mime)) { _, uri ->
@@ -121,7 +121,7 @@ fun openPanFile(ctx: Context, path: String, vm: MainViewModel) {
             runCatching {
                 ctx.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime)
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
-            }.onFailure { vm.toast("没有能打开这个文件的应用") }
+            }.onFailure { vm.toast(I18n.t("toast_no_opener")) }
         }
     }
 }
@@ -130,7 +130,7 @@ fun openPanFile(ctx: Context, path: String, vm: MainViewModel) {
 fun openDownloads(ctx: Context, vm: MainViewModel) {
     runCatching {
         ctx.startActivity(Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-    }.onFailure { vm.toast("文件在「下载/${Storage.FOLDER}/网盘」") }
+    }.onFailure { vm.toast(I18n.t("u_9b4ed32f", Storage.FOLDER)) }
 }
 
 // ================================================================ 首页：一个网盘分享
@@ -147,22 +147,22 @@ fun PanShareCard(s: PanShare, vm: MainViewModel) {
                     if (s.state == "list") FontWeight.SemiBold else FontWeight.Normal)
                 Spacer(Modifier.height(5.dp))
                 when (s.state) {
-                    "opening" -> Text("正在打开分享…", color = P.text3, fontSize = 13.sp)
+                    "opening" -> Text(I18n.t("u_bb79962b"), color = P.text3, fontSize = 13.sp)
                     "error" -> Row {
                         LIcon(LineIcons.Alert, P.err, 15.dp, Modifier.padding(top = 2.dp))
                         Spacer(Modifier.width(5.dp))
                         Text(s.error, color = P.err, fontSize = 13.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
                     }
-                    "password" -> Text(if (s.pwdWrong) "${s.pwdLabel}不对，请重新输入" else "这个分享需要${s.pwdLabel}",
+                    "password" -> Text(if (s.pwdWrong) I18n.t("u_b76f2339", s.pwdLabel) else I18n.t("u_7000a02d", s.pwdLabel),
                         color = if (s.pwdWrong) P.err else P.text3, fontSize = 13.sp)
                     else -> Row(verticalAlignment = Alignment.CenterVertically) {
                         PlatformTag(s.name)
                         val files = s.roots.filter { !it.isDir }
                         val dirs = s.roots.size - files.size
                         val size = files.sumOf { maxOf(0L, it.size) }
-                        Text("  " + listOfNotNull(if (dirs > 0) "$dirs 个文件夹" else null,
-                            if (files.isNotEmpty()) "${files.size} 个文件" else null, fmtSize(size).ifEmpty { null })
-                            .joinToString(" · ").ifEmpty { "分享是空的" },
+                        Text("  " + listOfNotNull(if (dirs > 0) I18n.t("u_1fc432c5", dirs) else null,
+                            if (files.isNotEmpty()) I18n.t("u_a0f5ce04", files.size) else null, fmtSize(size).ifEmpty { null })
+                            .joinToString(" · ").ifEmpty { I18n.t("u_71967a14") },
                             color = P.text3, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
@@ -175,19 +175,19 @@ fun PanShareCard(s: PanShare, vm: MainViewModel) {
                     OutlinedTextField(pwd, { pwd = it.take(64) }, singleLine = true, shape = RoundedCornerShape(12.dp),
                         placeholder = { Text(s.pwdLabel) }, modifier = Modifier.weight(1f))
                     Spacer(Modifier.width(8.dp))
-                    PrimaryButton("确定", enabled = pwd.isNotBlank()) { pan.open(s, pwd.trim()) }
+                    PrimaryButton(I18n.t("u_f526c899"), enabled = pwd.isNotBlank()) { pan.open(s, pwd.trim()) }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = { pan.remove(s) }) { Text("移除", color = P.text3) }
+                    TextButton(onClick = { pan.remove(s) }) { Text(I18n.t("action_remove"), color = P.text3) }
                 }
             }
             "error" -> Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { pan.remove(s) }) { Text("移除", color = P.text3) }
-                OutlineButton("重试", icon = LineIcons.Refresh) { pan.open(s) }
+                TextButton(onClick = { pan.remove(s) }) { Text(I18n.t("action_remove"), color = P.text3) }
+                OutlineButton(I18n.t("action_retry"), icon = LineIcons.Refresh) { pan.open(s) }
             }
             "opening" -> Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = { pan.remove(s) }) { Text("移除", color = P.text3) }
+                TextButton(onClick = { pan.remove(s) }) { Text(I18n.t("action_remove"), color = P.text3) }
             }
             "list" -> PanShareBody(s, vm)
         }
@@ -206,7 +206,7 @@ private fun PanShareBody(s: PanShare, vm: MainViewModel) {
             Text(s.note, color = P.text2, fontSize = 13.sp, lineHeight = 18.sp)
         }
         if (s.provider in PAN_LOGIN_PROVIDERS) Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.End) {
-            PrimaryButton("扫码登录${s.name}", icon = LineIcons.User) { pan.startLogin(s.provider) }
+            PrimaryButton(I18n.t("u_6612cac6", s.name), icon = LineIcons.User) { pan.startLogin(s.provider) }
         }
     }
     val single = s.roots.size == 1 && !s.roots[0].isDir
@@ -216,14 +216,14 @@ private fun PanShareBody(s: PanShare, vm: MainViewModel) {
         // 文件多 / 有文件夹时可以按文件名搜（没点开过的文件夹第一次搜的时候一起读出来）
         val searching = s.q.isNotEmpty()
         if (s.roots.any { it.isDir } || s.roots.size > 15) {
-            SearchField(s.query, { pan.search(s, it) }, "搜索文件名", Modifier.fillMaxWidth())
+            SearchField(s.query, { pan.search(s, it) }, I18n.t("u_f278077d"), Modifier.fillMaxWidth())
             if (searching) {
                 val n = pan.hitCount(s)
                 Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (s.treeLoading) "找到 $n 个，${s.treeNote}"
-                         else (if (n > 0) "找到 $n 个" else "没有找到") + if (s.treeNote.isNotEmpty()) "（${s.treeNote}）" else "",
+                    Text(if (s.treeLoading) I18n.t("u_466a08c4", n, s.treeNote)
+                         else (if (n > 0) I18n.t("u_b78934fb", n) else I18n.t("u_c5d3aa44")) + if (s.treeNote.isNotEmpty()) "（${s.treeNote}）" else "",
                         fontSize = 12.sp, color = P.text3, lineHeight = 16.sp, modifier = Modifier.weight(1f))
-                    if (n > 0) TextButton(onClick = { pan.selectOnly(s) }) { Text("只选这些", color = P.brand, fontSize = 13.sp) }
+                    if (n > 0) TextButton(onClick = { pan.selectOnly(s) }) { Text(I18n.t("u_25d7cb9a"), color = P.brand, fontSize = 13.sp) }
                 }
             } else Spacer(Modifier.height(4.dp))
         }
@@ -234,15 +234,15 @@ private fun PanShareBody(s: PanShare, vm: MainViewModel) {
             Row(Modifier.clip(RoundedCornerShape(8.dp)).clickable { pan.setAll(s, !allOn) }.padding(end = 8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(allOn, { pan.setAll(s, it) }, colors = checkColors())
-                Text(if (searching) "全选搜到的" else "全选", fontSize = 14.sp, color = P.text)
+                Text(if (searching) I18n.t("u_226797c2") else I18n.t("dlg_ep_all"), fontSize = 14.sp, color = P.text)
             }
             Spacer(Modifier.weight(1f))
             val files = picked.filter { !it.isDir }
             val dirs = picked.size - files.size
             val size = files.sumOf { maxOf(0L, it.size) }
-            Text(if (picked.isEmpty()) "还没有选择" else "已选 " + listOfNotNull(
-                if (files.isNotEmpty()) "${files.size} 个文件" + (if (size > 0) "（${fmtSize(size)}）" else "") else null,
-                if (dirs > 0) "$dirs 个文件夹" else null).joinToString("、"), fontSize = 12.sp, color = P.text3)
+            Text(if (picked.isEmpty()) I18n.t("u_152d1256") else I18n.t("u_17f3287f") + listOfNotNull(
+                if (files.isNotEmpty()) I18n.t("u_a0f5ce04", files.size) + (if (size > 0) "（${fmtSize(size)}）" else "") else null,
+                if (dirs > 0) I18n.t("u_1fc432c5", dirs) else null).joinToString("、"), fontSize = 12.sp, color = P.text3)
         }
         val rows = pan.visible(s)
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).border(1.dp, P.border, RoundedCornerShape(12.dp))
@@ -250,7 +250,7 @@ private fun PanShareBody(s: PanShare, vm: MainViewModel) {
             var limit by remember(s) { mutableIntStateOf(200) }
             rows.take(limit).forEach { n -> key(n) { PanTreeRow(s, n, vm) } }
             if (rows.size > limit) TextButton(onClick = { limit += 500 }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                Text("还有 ${rows.size - limit} 项，显示更多", color = P.text2)
+                Text(I18n.t("u_1ef6b5e2", rows.size - limit), color = P.text2)
             }
         }
     }
@@ -260,7 +260,7 @@ private fun PanShareBody(s: PanShare, vm: MainViewModel) {
         Text(if (s.adding) s.addNote else "", fontSize = 12.sp, color = P.brand, maxLines = 2, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f))
         Spacer(Modifier.width(6.dp))
-        PrimaryButton("下载", icon = LineIcons.Download, enabled = picked.isNotEmpty() && !s.adding && s.note.isEmpty()) {
+        PrimaryButton(I18n.t("set_cat_download"), icon = LineIcons.Download, enabled = picked.isNotEmpty() && !s.adding && s.note.isEmpty()) {
             pan.download(s)
         }
     }
@@ -295,8 +295,8 @@ private fun PanTreeRow(s: PanShare, n: PanNode, vm: MainViewModel) {
         Box(Modifier.height(ROW_H), contentAlignment = Alignment.Center) { LIcon(fileIcon(n.name, n.isDir), P.text3, 18.dp) }
         Spacer(Modifier.width(6.dp))
         val info = when {         // 右边那一列：文件大小 / 文件夹的读取进度
-            n.loading -> n.loadNote.ifEmpty { "读取中…" }
-            n.isDir && n.loaded && n.children.isEmpty() -> "空文件夹"
+            n.loading -> n.loadNote.ifEmpty { I18n.t("u_f950213a") }
+            n.isDir && n.loaded && n.children.isEmpty() -> I18n.t("u_dca73648")
             n.isDir -> ""
             else -> fmtSize(n.size)
         }
@@ -317,15 +317,15 @@ private fun PanTreeRow(s: PanShare, n: PanNode, vm: MainViewModel) {
 
 @Composable
 private fun batchStatus(st: BatchStats): Pair<String, Color> = when {
-    st.total == 0 -> (if (PanEngine.alive) "任务已删除" else "等待中") to P.text3
+    st.total == 0 -> (if (PanEngine.alive) I18n.t("u_1ae6b19f") else I18n.t("status_queued")) to P.text3
     st.active > 0 -> ("${(st.progress * 100).toInt()}%" + if (st.phase.isNotEmpty()) " · ${st.phase}" else "") to P.brand
-    st.failed > 0 -> (if (st.total > 1) "${st.failed} 个文件失败" else "下载失败") to P.err
-    st.paused > 0 -> "已暂停" to P.text3
-    else -> (if (st.verified == st.total) "已完成 · ✓ 校验通过" else "已完成") to P.ok
+    st.failed > 0 -> (if (st.total > 1) I18n.t("u_4e3efcde", st.failed) else I18n.t("u_e0dab22b")) to P.err
+    st.paused > 0 -> I18n.t("u_fcbae46b") to P.text3
+    else -> (if (st.verified == st.total) I18n.t("u_ebbe43e3") else I18n.t("status_done")) to P.ok
 }
 
 private fun batchDetail(st: BatchStats) = listOfNotNull(
-    if (st.total > 1) "${st.done}/${st.total} 个文件" else null,      // 一个任务（单个文件 / 一个种子）时不说「0/1 个文件」
+    if (st.total > 1) I18n.t("u_ea6ce7b5", st.done, st.total) else null,      // 一个任务（单个文件 / 一个种子）时不说「0/1 个文件」
     if (st.size > 0 && st.active > 0) "${fmtSize(st.downloaded).ifEmpty { "0 MB" }} / ${fmtSize(st.size)}"
     else if (st.size > 0) fmtSize(st.size) else null,
     if (st.speed > 0) "${fmtSize(st.speed)}/s" else null,
@@ -392,7 +392,7 @@ fun PanBatchCard(b: PanBatch, vm: MainViewModel) {
                 Spacer(Modifier.height(4.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     PlatformTag(b.name)
-                    Text("  ${st.files} 个文件" + if (st.size > 0) " · ${fmtSize(st.size)}" else "", color = P.text3, fontSize = 12.sp,
+                    Text(I18n.t("u_9311ff5e", st.files) + if (st.size > 0) " · ${fmtSize(st.size)}" else "", color = P.text3, fontSize = 12.sp,
                         maxLines = 1)
                 }
             }
@@ -407,13 +407,13 @@ fun PanBatchCard(b: PanBatch, vm: MainViewModel) {
                     "已保存到「下载/${b.saveDir.substringAfter("/Download/")}」" else batchDetail(st)
                 if (detail.isNotEmpty()) Text(detail, color = P.text3, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 val cloud = vm.cloud.status("batch:${b.id}")
-                    ?: if (vm.cloud.isFlagged(b.id) && st.active > 0) "下完后上传云盘" to P.text3 else null
+                    ?: if (vm.cloud.isFlagged(b.id) && st.active > 0) I18n.t("status_upload_after") to P.text3 else null
                 cloud?.let { (t, col) -> Text(t, color = col, fontSize = 12.sp) }
                 // 「传到云盘」放在状态下面（和「移除」「打开」挤在一行时，状态文字会被挤成很窄的一条）
                 val cloudAction = when {
-                    vm.cloud.groups["batch:${b.id}"]?.state == "failed" -> Triple<String, Color, () -> Unit>("重传云盘", P.err, { vm.cloud.retry("batch:${b.id}") })
+                    vm.cloud.groups["batch:${b.id}"]?.state == "failed" -> Triple<String, Color, () -> Unit>(I18n.t("u_956058c4"), P.err, { vm.cloud.retry("batch:${b.id}") })
                     vm.cloud.loggedIn && st.total > 0 && st.active == 0 && st.done > 0 && vm.cloud.groups["batch:${b.id}"] == null ->
-                        Triple<String, Color, () -> Unit>("传到云盘", P.accent, { vm.cloud.uploadBatch(b) })
+                        Triple<String, Color, () -> Unit>(I18n.t("u_01797f1b"), P.accent, { vm.cloud.uploadBatch(b) })
                     else -> null
                 }
                 cloudAction?.let { (t, col, go) ->
@@ -421,36 +421,36 @@ fun PanBatchCard(b: PanBatch, vm: MainViewModel) {
                         .clickable(onClick = go).padding(vertical = 4.dp))
                 }
             }
-            TextButton(onClick = { confirm = true }) { Text(if (st.active > 0) "删除" else "移除", color = P.text3) }
+            TextButton(onClick = { confirm = true }) { Text(if (st.active > 0) I18n.t("action_delete") else I18n.t("action_remove"), color = P.text3) }
             when {
-                st.active > 0 -> OutlineButton("暂停") { vm.pan.pause(b) }
-                st.failed > 0 -> OutlineButton("重试", icon = LineIcons.Refresh) { vm.pan.resume(b) }
-                st.paused > 0 -> OutlineButton("继续", icon = LineIcons.Play) { vm.pan.resume(b) }
-                st.total > 0 -> PrimaryButton("打开", icon = LineIcons.PlayCircle) { openBatch(b, ctx, vm) }
+                st.active > 0 -> OutlineButton(I18n.t("u_130448bc")) { vm.pan.pause(b) }
+                st.failed > 0 -> OutlineButton(I18n.t("action_retry"), icon = LineIcons.Refresh) { vm.pan.resume(b) }
+                st.paused > 0 -> OutlineButton(I18n.t("u_1fc1afc5"), icon = LineIcons.Play) { vm.pan.resume(b) }
+                st.total > 0 -> PrimaryButton(I18n.t("action_open"), icon = LineIcons.PlayCircle) { openBatch(b, ctx, vm) }
             }
         }
         if (st.total > 1 || st.failed > 0) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { showFiles = !showFiles }
             .padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(if (showFiles) "收起" else "查看每个文件", fontSize = 13.sp, color = P.text2)
+            Text(if (showFiles) I18n.t("u_5d581564") else I18n.t("u_f0ca8aae"), fontSize = 13.sp, color = P.text2)
             LIcon(if (showFiles) LineIcons.ChevronUp else LineIcons.ChevronDown, P.text3, 15.dp)
         }
         if (showFiles) {
             val order = mapOf("failed" to 0, "running" to 1, "queued" to 2, "paused" to 3, "completed" to 4)
             val ts = b.tasks().sortedWith(compareBy({ order[it.status] ?: 5 }, { it.name }))
             ts.take(100).forEach { t -> key(t.id) { PanFileRow(t, vm, ctx) } }
-            if (ts.size > 100) Text("…还有 ${ts.size - 100} 个文件", fontSize = 12.sp, color = P.text3)
+            if (ts.size > 100) Text(I18n.t("u_fa279141", ts.size - 100), fontSize = 12.sp, color = P.text3)
         }
     }
     if (confirm) {
         AlertDialog(onDismissRequest = { confirm = false }, containerColor = P.surface, shape = RoundedCornerShape(22.dp),
-            title = { Text(if (st.active > 0 || st.total > st.done) "删除这些下载任务？" else "从列表移除？", color = P.text, fontSize = 18.sp) },
-            text = { Text("「${b.title}」共 ${st.files} 个文件。可以只删任务、保留已经下载的文件，也可以连文件一起删除。",
+            title = { Text(if (st.active > 0 || st.total > st.done) I18n.t("u_38ef1ade") else I18n.t("u_169ee711"), color = P.text, fontSize = 18.sp) },
+            text = { Text(I18n.t("u_9374ce90", b.title, st.files),
                 color = P.text2, fontSize = 14.sp, lineHeight = 21.sp) },
             confirmButton = {
                 Column(horizontalAlignment = Alignment.End) {
-                    TextButton(onClick = { confirm = false; vm.pan.delete(b, false) }) { Text("删除任务，保留文件", color = P.accent) }
-                    TextButton(onClick = { confirm = false; vm.pan.delete(b, true) }) { Text("连同文件一起删除", color = P.err) }
-                    TextButton(onClick = { confirm = false }) { Text("取消", color = P.text2) }
+                    TextButton(onClick = { confirm = false; vm.pan.delete(b, false) }) { Text(I18n.t("u_26627e94"), color = P.accent) }
+                    TextButton(onClick = { confirm = false; vm.pan.delete(b, true) }) { Text(I18n.t("u_d8b0970b"), color = P.err) }
+                    TextButton(onClick = { confirm = false }) { Text(I18n.t("action_cancel"), color = P.text2) }
                 }
             })
     }
@@ -469,11 +469,11 @@ private fun PanFileRow(t: PanTask, vm: MainViewModel, ctx: Context) {
             color = P.text2)
         Spacer(Modifier.width(6.dp))
         val (text, color) = when (t.status) {
-            "completed" -> "完成" to P.ok
-            "failed" -> "失败" to P.err
-            "running" -> (if (t.size > 0) "${(t.downloaded * 100 / t.size)}%" else "下载中") to P.brand
-            "paused" -> "已暂停" to P.text3
-            else -> "等待中" to P.text3
+            "completed" -> I18n.t("u_33246f6a") to P.ok
+            "failed" -> I18n.t("u_3e3c8068") to P.err
+            "running" -> (if (t.size > 0) "${(t.downloaded * 100 / t.size)}%" else I18n.t("u_327d59b5")) to P.brand
+            "paused" -> I18n.t("u_fcbae46b") to P.text3
+            else -> I18n.t("status_queued") to P.text3
         }
         Text(text, fontSize = 12.sp, color = color)
         when (t.status) {
@@ -489,7 +489,7 @@ private fun PanFileRow(t: PanTask, vm: MainViewModel, ctx: Context) {
 
 private fun saveQr(ctx: Context, png: ByteArray, name: String): Boolean = runCatching {
     val values = ContentValues().apply {
-        put(MediaStore.MediaColumns.DISPLAY_NAME, "$name-登录二维码-${System.currentTimeMillis() / 1000}.png")
+        put(MediaStore.MediaColumns.DISPLAY_NAME, I18n.t("u_d54920f8", name, System.currentTimeMillis() / 1000))
         put(MediaStore.MediaColumns.MIME_TYPE, "image/png")
         put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/${Storage.FOLDER}")
     }
@@ -509,52 +509,52 @@ fun PanLoginDialog(l: PanLogin, vm: MainViewModel) {
         }
     }
     AlertDialog(onDismissRequest = { vm.pan.login = null }, containerColor = P.surface, shape = RoundedCornerShape(22.dp),
-        title = { Text("登录${l.name}", color = P.text, fontSize = 18.sp) },
+        title = { Text(I18n.t("u_b3ee1291", l.name), color = P.text, fontSize = 18.sp) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.size(220.dp).clip(RoundedCornerShape(14.dp)).background(Color.White), contentAlignment = Alignment.Center) {
                     val img = l.image
-                    if (img != null) Image(img, "登录二维码", Modifier.size(200.dp), contentScale = ContentScale.Fit,
+                    if (img != null) Image(img, I18n.t("u_c78c5405"), Modifier.size(200.dp), contentScale = ContentScale.Fit,
                         filterQuality = FilterQuality.None)
                     else Spark(34.dp, busy = true)
                 }
                 Spacer(Modifier.height(10.dp))
                 Text(l.status, fontSize = 14.sp, color = if (l.expired) P.err else P.text2)
                 Spacer(Modifier.height(8.dp))
-                Text((l.hint.ifEmpty { "请用${l.name} App 扫码" }) + "。\n手机扫不了自己的屏幕：先点「保存二维码」（或截屏），" +
-                    "再在${l.name} App 的「扫一扫」里选相册中的这张图片，然后回到这里。",
+                Text((l.hint.ifEmpty { I18n.t("u_c0b2bb82", l.name) }) + I18n.t("u_3e55b0d7") +
+                    I18n.t("u_b8c0cf84", l.name),
                     fontSize = 13.sp, color = P.text3, lineHeight = 19.sp)
                 Spacer(Modifier.height(6.dp))
-                Text("登录信息加密保存在本机 App 里，只用于下载网盘分享。", fontSize = 12.sp, color = P.text4)
-                TextButton(onClick = { token = "" }) { Text("粘贴凭证登录（备用）", color = P.text2, fontSize = 13.sp) }
+                Text(I18n.t("u_445b642d"), fontSize = 12.sp, color = P.text4)
+                TextButton(onClick = { token = "" }) { Text(I18n.t("u_915b41aa"), color = P.text2, fontSize = 13.sp) }
             }
         },
         confirmButton = {
-            if (l.expired) TextButton(onClick = { vm.pan.requestQr(l) }) { Text("刷新二维码", color = P.accent) }
+            if (l.expired) TextButton(onClick = { vm.pan.requestQr(l) }) { Text(I18n.t("u_1f27cb18"), color = P.accent) }
             else TextButton(enabled = l.png != null, onClick = {
                 val ok = l.png?.let { saveQr(ctx, it, l.name) } ?: false
-                vm.toast(if (ok) "✓ 已保存到相册「图片/${Storage.FOLDER}」，去${l.name} App 扫一扫里选这张图" else "保存失败，可以直接截屏")
-            }) { Text("保存二维码", color = P.accent) }
+                vm.toast(if (ok) I18n.t("u_8c0bc7a0", Storage.FOLDER, l.name) else I18n.t("u_74370fd6"))
+            }) { Text(I18n.t("u_ef5b10db"), color = P.accent) }
         },
-        dismissButton = { TextButton(onClick = { vm.pan.login = null }) { Text("取消", color = P.text2) } })
+        dismissButton = { TextButton(onClick = { vm.pan.login = null }) { Text(I18n.t("action_cancel"), color = P.text2) } })
     token?.let { t ->
         var value by remember { mutableStateOf(t) }
         val help = mapOf(
-            "pan123" to "在电脑浏览器里登录 123云盘网页版，F12 → 应用 → 本地存储 → 复制 authorToken 的值。",
-            "baidu" to "在电脑浏览器里登录百度网盘网页版，F12 → 应用 → Cookie → 复制 BDUSS 和 STOKEN，按「BDUSS=…; STOKEN=…」粘贴。",
-            "quark" to "在电脑浏览器里登录夸克网盘网页版，F12 → 网络 → 任意 drive-pc.quark.cn 请求 → 复制请求头里整段 Cookie。")
+            "pan123" to I18n.t("u_b1acf0d7"),
+            "baidu" to I18n.t("u_e62d09b2"),
+            "quark" to I18n.t("u_5143f8c8"))
         AlertDialog(onDismissRequest = { token = null }, containerColor = P.surface, shape = RoundedCornerShape(22.dp),
-            title = { Text("粘贴${l.name}登录凭证", color = P.text, fontSize = 18.sp) },
+            title = { Text(I18n.t("u_fe2e2446", l.name), color = P.text, fontSize = 18.sp) },
             text = {
                 Column {
-                    Text(help[l.provider] ?: "粘贴网页版的登录凭证。", fontSize = 13.sp, color = P.text3, lineHeight = 19.sp)
+                    Text(help[l.provider] ?: I18n.t("u_cd6cd3a8"), fontSize = 13.sp, color = P.text3, lineHeight = 19.sp)
                     Spacer(Modifier.height(10.dp))
                     OutlinedTextField(value, { value = it }, shape = RoundedCornerShape(12.dp), maxLines = 4)
                 }
             },
             confirmButton = { TextButton(enabled = value.isNotBlank(), onClick = { token = null; vm.pan.loginToken(l.provider, value) }) {
-                Text("登录", color = P.accent) } },
-            dismissButton = { TextButton(onClick = { token = null }) { Text("取消", color = P.text2) } })
+                Text(I18n.t("action_login"), color = P.accent) } },
+            dismissButton = { TextButton(onClick = { token = null }) { Text(I18n.t("action_cancel"), color = P.text2) } })
     }
 }
 
@@ -569,17 +569,17 @@ fun PanCaptchaDialog(c: org.json.JSONObject, vm: MainViewModel) {
     }
     val name = PAN_PROVIDERS[c.optString("provider")] ?: "网盘"
     AlertDialog(onDismissRequest = {}, containerColor = P.surface, shape = RoundedCornerShape(22.dp),
-        title = { Text("${name}需要输入验证码", color = P.text, fontSize = 18.sp) },
+        title = { Text(I18n.t("u_984dcd73", name), color = P.text, fontSize = 18.sp) },
         text = {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 if (c.optString("prompt").isNotEmpty()) Text(c.optString("prompt"), fontSize = 13.sp, color = P.text3)
-                if (img != null) Image(img, "验证码", Modifier.padding(vertical = 10.dp).height(70.dp), contentScale = ContentScale.Fit)
+                if (img != null) Image(img, I18n.t("u_3e3d59a2"), Modifier.padding(vertical = 10.dp).height(70.dp), contentScale = ContentScale.Fit)
                 OutlinedTextField(code, { code = it.take(32) }, singleLine = true, shape = RoundedCornerShape(12.dp),
-                    placeholder = { Text("图片里的字符") })
+                    placeholder = { Text(I18n.t("u_9c4731b4")) })
             }
         },
-        confirmButton = { TextButton(enabled = code.isNotBlank(), onClick = { vm.pan.answerCaptcha(code) }) { Text("提交", color = P.accent) } },
-        dismissButton = { TextButton(onClick = { vm.pan.answerCaptcha(null) }) { Text("取消", color = P.text2) } })
+        confirmButton = { TextButton(enabled = code.isNotBlank(), onClick = { vm.pan.answerCaptcha(code) }) { Text(I18n.t("u_09cbc97a"), color = P.accent) } },
+        dismissButton = { TextButton(onClick = { vm.pan.answerCaptcha(null) }) { Text(I18n.t("action_cancel"), color = P.text2) } })
 }
 
 // ================================================================ 设置：网盘账号 / 网盘下载
@@ -591,22 +591,22 @@ fun PanAccountRows(vm: MainViewModel) {
         val a = vm.pan.accounts.firstOrNull { it.provider == p }
         val name = PAN_PROVIDERS[p] ?: p
         SettingsRow(LineIcons.named(PAN_LOGOS[p] ?: "folder"), name, when {
-            !PanEngine.alive -> PanEngine.error.ifEmpty { "网盘解析组件正在启动…" }
-            a?.loggedIn == true -> "已登录：" + listOf(a.nickname.ifEmpty { "已登录" }, a.vip).filter { it.isNotEmpty() }.joinToString(" · ")
-            else -> a?.note ?: "扫码登录后才能下载"
+            !PanEngine.alive -> PanEngine.error.ifEmpty { I18n.t("u_c17753ff") }
+            a?.loggedIn == true -> I18n.t("u_2d5ec680") + listOf(a.nickname.ifEmpty { I18n.t("u_00e69bd1") }, a.vip).filter { it.isNotEmpty() }.joinToString(" · ")
+            else -> a?.note ?: I18n.t("u_64807372")
         }, subtitleColor = if (a?.loggedIn == true) P.ok else null,
             onClick = { if (a?.loggedIn == true) confirmLogout = p else vm.pan.startLogin(p) }) {
-            Text(if (a?.loggedIn == true) "退出" else "扫码登录", color = if (a?.loggedIn == true) P.text3 else P.accent, fontSize = 14.sp)
+            Text(if (a?.loggedIn == true) I18n.t("u_feecb1e6") else I18n.t("u_22e398e5"), color = if (a?.loggedIn == true) P.text3 else P.accent, fontSize = 14.sp)
         }
     }
-    SettingsRow(LineIcons.named("brand_mega"), "Mega", "Mega 的分享链接不需要登录就能下载", divider = false)
+    SettingsRow(LineIcons.named("brand_mega"), "Mega", I18n.t("u_727a0aa6"), divider = false)
     confirmLogout?.let { p ->
         val name = PAN_PROVIDERS[p] ?: p
         AlertDialog(onDismissRequest = { confirmLogout = null }, containerColor = P.surface, shape = RoundedCornerShape(22.dp),
-            title = { Text("退出${name}？", color = P.text, fontSize = 18.sp) },
-            text = { Text("本机保存的登录信息会被删除，下次下载${name}的分享要重新扫码。", color = P.text2, fontSize = 14.sp) },
-            confirmButton = { TextButton(onClick = { confirmLogout = null; vm.pan.logout(p) }) { Text("退出", color = P.err) } },
-            dismissButton = { TextButton(onClick = { confirmLogout = null }) { Text("取消", color = P.text2) } })
+            title = { Text(I18n.t("u_da2ff1fb", name), color = P.text, fontSize = 18.sp) },
+            text = { Text(I18n.t("u_a129a073", name), color = P.text2, fontSize = 14.sp) },
+            confirmButton = { TextButton(onClick = { confirmLogout = null; vm.pan.logout(p) }) { Text(I18n.t("u_feecb1e6"), color = P.err) } },
+            dismissButton = { TextButton(onClick = { confirmLogout = null }) { Text(I18n.t("action_cancel"), color = P.text2) } })
     }
 }
 
@@ -625,22 +625,22 @@ private fun Stepper(value: Int, range: IntRange, onChange: (Int) -> Unit) {
 @Composable
 fun PanSettingRows(vm: MainViewModel) {
     val st = PanEngine.settings
-    SettingsRow(LineIcons.Download, "同时下载几个文件", "一批网盘文件里，同时下载的个数") {
+    SettingsRow(LineIcons.Download, I18n.t("u_eac14716"), I18n.t("u_a5a2609e")) {
         Stepper(st.optInt("maxConcurrent", 3), 1..10) { vm.pan.changeSetting("maxConcurrent", it) }
     }
-    SettingsRow(LineIcons.Link, "每个文件的连接数", "越多一般越快；百度网盘非会员会自动只用 1 条，防止被限速") {
+    SettingsRow(LineIcons.Link, I18n.t("opt_connections"), I18n.t("u_9a87e8fd")) {
         Stepper(st.optInt("connsPerTask", 8), 1..16) { vm.pan.changeSetting("connsPerTask", it) }
     }
     var open by remember { mutableStateOf(false) }
     val limits = listOf(0, 1024, 2048, 5120, 10240, 20480)
     val cur = st.optInt("speedLimitKB", 0)
-    SettingsRow(LineIcons.Clock, "网盘下载限速", if (cur == 0) "不限速" else "所有网盘下载加起来不超过 ${fmtSize(cur * 1024L)}/s",
+    SettingsRow(LineIcons.Clock, I18n.t("u_b1ec28cc"), if (cur == 0) I18n.t("u_142ff5c0") else I18n.t("u_9ae9db80", fmtSize(cur * 1024L)),
         divider = false, onClick = { open = true }) {
         Box {
-            Text(if (cur == 0) "不限速" else "${fmtSize(cur * 1024L)}/s", color = P.text2, fontSize = 14.sp)
+            Text(if (cur == 0) I18n.t("u_142ff5c0") else "${fmtSize(cur * 1024L)}/s", color = P.text2, fontSize = 14.sp)
             DropdownMenu(open, { open = false }, containerColor = P.surface, shape = RoundedCornerShape(14.dp)) {
                 limits.forEach { kb ->
-                    DropdownMenuItem(text = { Text(if (kb == 0) "不限速" else "${fmtSize(kb * 1024L)}/s", color = P.text) },
+                    DropdownMenuItem(text = { Text(if (kb == 0) I18n.t("u_142ff5c0") else "${fmtSize(kb * 1024L)}/s", color = P.text) },
                         onClick = { open = false; vm.pan.changeSetting("speedLimitKB", kb) })
                 }
             }

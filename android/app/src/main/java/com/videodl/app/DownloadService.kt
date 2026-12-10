@@ -89,10 +89,10 @@ object Notifier {
 
     fun ensureChannels(ctx: Context) {
         val nm = ctx.getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(CH_PROGRESS, "下载进度", NotificationManager.IMPORTANCE_LOW)
-            .apply { description = "正在下载时的进度"; setShowBadge(false) })
-        nm.createNotificationChannel(NotificationChannel(CH_RESULT, "下载完成", NotificationManager.IMPORTANCE_DEFAULT)
-            .apply { description = "下载完成或失败时提醒" })
+        nm.createNotificationChannel(NotificationChannel(CH_PROGRESS, I18n.t("u_f3cd4cf4"), NotificationManager.IMPORTANCE_LOW)
+            .apply { description = I18n.t("u_cb72c621"); setShowBadge(false) })
+        nm.createNotificationChannel(NotificationChannel(CH_RESULT, I18n.t("u_4bbcf947"), NotificationManager.IMPORTANCE_DEFAULT)
+            .apply { description = I18n.t("u_07df0777") })
     }
 
     private fun openApp(ctx: Context): PendingIntent = PendingIntent.getActivity(
@@ -108,25 +108,25 @@ object Notifier {
         val speed = running.sumOf { it.speed } + PanEngine.totalSpeed
         if (active.isEmpty() && pan.isEmpty() && CloudKeepAlive.active) return cloudProgress(ctx)
         val title = when {
-            active.isEmpty() && pan.isEmpty() -> "准备下载…"
+            active.isEmpty() && pan.isEmpty() -> I18n.t("u_87355246")
             pan.isEmpty() && active.size == 1 -> active[0].title
-            pan.isEmpty() -> "正在下载 ${active.size} 个视频"
+            pan.isEmpty() -> I18n.t("u_78ce3268", active.size)
             active.isEmpty() && pan.size == 1 -> pan[0].name
-            active.isEmpty() -> "正在下载 ${pan.size} 个网盘文件"
-            else -> "正在下载 ${active.size} 个视频、${pan.size} 个网盘文件"
+            active.isEmpty() -> I18n.t("u_1a8fbb1c", pan.size)
+            else -> I18n.t("u_488d1959", active.size, pan.size)
         }
         val one = if (pan.isEmpty()) active.singleOrNull() else null
         val text = when {
-            one?.status == "merging" -> "合并音视频…"
-            one?.status == "converting" -> "转换为 MP4…"
-            one?.status == "burning" -> "生成弹幕版 ${(one.progress * 100).toInt()}%"
-            one?.status == "saving" -> "保存到下载文件夹…"
-            one?.status == "finishing" -> "正在收尾…"
+            one?.status == "merging" -> I18n.t("status_merging")
+            one?.status == "converting" -> I18n.t("status_converting")
+            one?.status == "burning" -> I18n.t("status_burning", (one.progress * 100).toInt())
+            one?.status == "saving" -> I18n.t("status_saving")
+            one?.status == "finishing" -> I18n.t("status_finishing")
             else -> listOfNotNull(
                 if (total > 0) "${fmtSize(done)} / ${fmtSize(total)}" else null,
                 if (speed > 0) "${fmtSize(speed)}/s" else null,
-                active.count { it.status == "burning" }.takeIf { it > 0 }?.let { "$it 个正在生成弹幕版" },
-            ).joinToString("  ·  ").ifEmpty { "等待中" }
+                active.count { it.status == "burning" }.takeIf { it > 0 }?.let { I18n.t("u_02899457", it) },
+            ).joinToString("  ·  ").ifEmpty { I18n.t("status_queued") }
         }
         val pct = if (one?.status == "burning") (one.progress * 100).toInt()
                   else if (total > 0) (done * 100 / total).toInt().coerceIn(0, 100) else 0
@@ -149,7 +149,7 @@ object Notifier {
         val pi = PendingIntent.getActivity(ctx, task.id.toInt(), view, PendingIntent.FLAG_IMMUTABLE)
         post(ctx, task, NotificationCompat.Builder(ctx, CH_RESULT)
             .setSmallIcon(R.drawable.ic_stat_download)
-            .setContentTitle("下载完成 · ${task.tag}")
+            .setContentTitle(I18n.t("u_14c7863a", task.tag))
             .setContentText(task.title)
             .setContentIntent(pi)
             .setAutoCancel(true))
@@ -158,7 +158,7 @@ object Notifier {
     fun failed(ctx: Context, task: DownloadTask) {
         post(ctx, task, NotificationCompat.Builder(ctx, CH_RESULT)
             .setSmallIcon(R.drawable.ic_stat_download)
-            .setContentTitle("下载失败")
+            .setContentTitle(I18n.t("u_e0dab22b"))
             .setContentText("${task.title}：${task.error}")
             .setContentIntent(openApp(ctx))
             .setAutoCancel(true))
@@ -169,15 +169,15 @@ object Notifier {
         val k = CloudKeepAlive
         val titles = k.titles
         val title = when {
-            k.busy && titles.isEmpty() -> "正在连接谷歌云盘…"
-            titles.size == 1 -> "上传到谷歌云盘 · ${titles[0]}"
-            titles.isNotEmpty() -> "正在上传 ${titles.size} 项到谷歌云盘"
-            else -> "正在上传到谷歌云盘…"
+            k.busy && titles.isEmpty() -> I18n.t("u_fe564740")
+            titles.size == 1 -> I18n.t("u_899008f0", titles[0])
+            titles.isNotEmpty() -> I18n.t("u_f0e960aa", titles.size)
+            else -> I18n.t("u_2f08fbd2")
         }
         val text = listOfNotNull(
             if (k.total > 0) "${fmtSize(k.done)} / ${fmtSize(k.total)}" else null,
             if (k.speed > 0) "${fmtSize(k.speed)}/s" else null,
-        ).joinToString("  ·  ").ifEmpty { if (k.busy) "在浏览器里完成授权后回到 App" else "准备上传…" }
+        ).joinToString("  ·  ").ifEmpty { if (k.busy) I18n.t("u_8279535a") else I18n.t("u_1c1d83f8") }
         val pct = if (k.total > 0) (k.done * 100 / k.total).toInt().coerceIn(0, 100) else 0
         return NotificationCompat.Builder(ctx, CH_PROGRESS)
             .setSmallIcon(R.drawable.ic_stat_download)
@@ -199,7 +199,7 @@ object Notifier {
         val pi = PendingIntent.getActivity(ctx, g.title.hashCode(), view, PendingIntent.FLAG_IMMUTABLE)
         notify(ctx, 7000 + (g.title.hashCode() and 0xfff), NotificationCompat.Builder(ctx, CH_RESULT)
             .setSmallIcon(R.drawable.ic_stat_download)
-            .setContentTitle(if (ok) "已上传到谷歌云盘" + if (g.n > 1) " · ${g.n} 个文件" else "" else "上传到谷歌云盘失败")
+            .setContentTitle(if (ok) I18n.t("u_859e0b35") + if (g.n > 1) I18n.t("u_81d82139", g.n) else "" else I18n.t("u_5e6a93b3"))
             .setContentText(if (ok) g.title else "${g.title}：${g.error}")
             .setContentIntent(pi)
             .setAutoCancel(true))
@@ -212,8 +212,8 @@ object Notifier {
         val where = dir.substringAfter("/Download/", dir)
         notify(ctx, 5000 + (title.hashCode() and 0xfff), NotificationCompat.Builder(ctx, CH_RESULT)
             .setSmallIcon(R.drawable.ic_stat_download)
-            .setContentTitle("${what}下载完成 · $count 个文件")
-            .setContentText("$title（已存到 下载/$where）")
+            .setContentTitle(I18n.t("u_032f52d0", what, count))
+            .setContentText(I18n.t("u_3878b4ed", title, where))
             .setContentIntent(pi)
             .setAutoCancel(true))
     }

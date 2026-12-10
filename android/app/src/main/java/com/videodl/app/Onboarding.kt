@@ -1,6 +1,11 @@
 package com.videodl.app
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -82,12 +87,22 @@ fun OnboardingWizard(vm: MainViewModel, onFinish: () -> Unit) {
                     // Progress dots
                     Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                         repeat(totalSteps) { i ->
+                            val dotW by animateDpAsState(
+                                targetValue = if (i == step) 22.dp else 6.dp,
+                                animationSpec = spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium),
+                                label = "obDotW",
+                            )
+                            val dotColor by animateColorAsState(
+                                targetValue = if (i <= step) P.accent else P.track,
+                                animationSpec = tween(220),
+                                label = "obDotC",
+                            )
                             Box(
                                 Modifier
                                     .height(6.dp)
-                                    .width(if (i == step) 20.dp else 6.dp)
+                                    .width(dotW)
                                     .clip(CircleShape)
-                                    .background(if (i <= step) P.accent else P.track),
+                                    .background(dotColor),
                             )
                         }
                     }
@@ -105,7 +120,7 @@ fun OnboardingWizard(vm: MainViewModel, onFinish: () -> Unit) {
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     AnimatedContent(
                         targetState = step,
-                        transitionSpec = { fadeIn() togetherWith fadeOut() },
+                        transitionSpec = { Motion.horizontalTransition(forward = targetState > initialState) },
                         label = "onboarding-step",
                     ) { current ->
                         when (current) {

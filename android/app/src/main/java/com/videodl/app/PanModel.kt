@@ -18,7 +18,7 @@ import java.io.File
 import java.util.concurrent.atomic.AtomicLong
 
 val PAN_PROVIDERS = linkedMapOf("baidu" to "百度网盘", "quark" to "夸克网盘", "pan123" to "123云盘", "mega" to "Mega",
-    "torrent" to "BT 种子",          // 磁力链接 / 种子文件（2.7.0），也由网盘引擎下载
+    "torrent" to I18n.t("u_5020a0b5"),          // 磁力链接 / 种子文件（2.7.0），也由网盘引擎下载
     "telegram" to "Telegram")       // Telegram 频道也由网盘引擎解析和下载（TgModel.kt）
 val PAN_LOGIN_PROVIDERS = listOf("baidu", "quark", "pan123")
 val PAN_LOGOS = mapOf("baidu" to "brand_baidupan", "quark" to "brand_quark", "pan123" to "brand_123pan", "mega" to "brand_mega",
@@ -52,7 +52,7 @@ class PanShare(val seq: Long, val link: JSONObject) {
     var state by mutableStateOf("opening")
     var error by mutableStateOf("")
     var pwd by mutableStateOf(link.optString("pwd"))
-    var pwdLabel by mutableStateOf("提取码")
+    var pwdLabel by mutableStateOf(I18n.t("u_f706477f"))
     var pwdWrong by mutableStateOf(false)
     var title by mutableStateOf(link.optString("url"))
     var note by mutableStateOf("")
@@ -116,7 +116,7 @@ class PanLogin(val provider: String) {
     var image by mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null)
     var png: ByteArray? = null
     var hint by mutableStateOf("")
-    var status by mutableStateOf("正在获取二维码…")
+    var status by mutableStateOf(I18n.t("u_1bb1009b"))
     var expired by mutableStateOf(false)
     val name get() = PAN_PROVIDERS[provider] ?: provider
 }
@@ -156,10 +156,10 @@ class PanModel(private val vm: MainViewModel, private val app: Application) {
         PanEngine.onAddProgress = { p ->
             val sid = p.optString("sessionId")
             shares.firstOrNull { it.adding && it.session == sid }?.let {
-                it.addNote = "正在读取文件夹：已读 ${p.optInt("folders")} 个，找到 ${p.optInt("files")} 个文件"
+                it.addNote = "正在读取文件夹：已读 ${p.optInt("folders")} 个，找到 ${p.optInt("filesI18n.t("u_2b99a322")
             }
             shares.firstOrNull { it.treeLoading && it.session == sid }?.let {      // 搜索时读取全部文件夹
-                it.treeNote = "正在读取文件夹：已读 ${p.optInt("folders")} 个…"
+                it.treeNote = "正在读取文件夹：已读 ${p.optInt("foldersI18n.t("u_a9767040")
             }
         }
         PanEngine.onListProgress = { onListProgress(it) }
@@ -224,10 +224,10 @@ class PanModel(private val vm: MainViewModel, private val app: Application) {
             s.req = 0
             val res = r as? JSONObject
             when {
-                e.isNotEmpty() || res == null -> { s.state = "error"; s.error = e.ifEmpty { "打开分享失败" } }
+                e.isNotEmpty() || res == null -> { s.state = "error"; s.error = e.ifEmpty { I18n.t("u_66c13ddf") } }
                 res.optBoolean("needPassword") -> {
                     s.state = "password"
-                    s.pwdLabel = res.optString("passwordLabel").ifEmpty { "提取码" }
+                    s.pwdLabel = res.optString("passwordLabel").ifEmpty { I18n.t("u_f706477f") }
                     s.pwdWrong = res.optBoolean("wrongPassword")
                 }
                 else -> {
@@ -253,7 +253,7 @@ class PanModel(private val vm: MainViewModel, private val app: Application) {
         val files = s.roots.filter { !it.isDir }
         val dirs = s.roots.size - files.size
         val size = files.sumOf { maxOf(0L, it.size) }
-        val info = listOfNotNull(if (dirs > 0) "$dirs 个文件夹" else null, if (files.isNotEmpty()) "${files.size} 个文件" else null,
+        val info = listOfNotNull(if (dirs > 0) I18n.t("u_1fc432c5", dirs) else null, if (files.isNotEmpty()) I18n.t("u_a0f5ce04", files.size) else null,
             if (size > 0) fmtSize(size) else null).joinToString(" · ")
         vm.viewModelScope.launch(Dispatchers.IO) {
             runCatching {
@@ -286,8 +286,8 @@ class PanModel(private val vm: MainViewModel, private val app: Application) {
                 n.expanded = false
                 n.children.clear()
                 if (n.state == ToggleableState.Indeterminate) n.state = n.restState
-                vm.toast("读取文件夹失败：$e")
-                if ("过期" in e) open(s)
+                vm.toast(I18n.t("u_dab988d8", e))
+                if (I18n.t("u_7cf7bfff") in e) open(s)
                 return@call
             }
             n.loaded = true
@@ -315,7 +315,7 @@ class PanModel(private val vm: MainViewModel, private val app: Application) {
         if (!n.loading || n.loaded) return
         val loaded = p.optInt("loaded")
         val total = p.optInt("total")
-        n.loadNote = if (total > 0) "读取中 $loaded/$total" else "读取中 $loaded 项"
+        n.loadNote = if (total > 0) I18n.t("u_c9d28422", loaded, total) else I18n.t("u_d0d99cd5", loaded)
         val arr = p.optJSONArray("entries") ?: return
         if (n.children.isNotEmpty()) return
         for (i in 0 until arr.length()) n.children.add(child(n, arr.getJSONObject(i)))
@@ -370,19 +370,19 @@ class PanModel(private val vm: MainViewModel, private val app: Application) {
         if (need.isNotEmpty() && s.treeReq == 0L && s.session.isNotEmpty()) {
             s.treeAsked.addAll(need)
             s.treeLoading = true
-            s.treeNote = "正在读取文件夹…"
+            s.treeNote = I18n.t("u_0c105a0f")
             s.treeReq = PanEngine.call("listTree", JSONObject().put("sessionId", s.session).put("ids", JSONArray(need))) { r, e ->
                 s.treeReq = 0
                 s.treeLoading = false
                 if (e.isNotEmpty()) {
-                    s.treeNote = "有的文件夹没读出来：$e"
+                    s.treeNote = I18n.t("u_32fcee5d", e)
                     return@call
                 }
                 val res = r as? JSONObject ?: JSONObject()
                 fill(s.roots, res.optJSONObject("dirs") ?: JSONObject())
                 s.treeNote = when {
-                    res.optBoolean("truncated") -> "文件太多，只搜了前 2 万个"
-                    res.optInt("failed") > 0 -> "${res.optInt("failed")} 个文件夹没读出来"
+                    res.optBoolean("truncated") -> I18n.t("u_f19c9ed7")
+                    res.optInt("failed") > 0 -> "${res.optInt("failedI18n.t("u_d9e14e75")
                     else -> ""
                 }
                 if (s.q.isNotEmpty()) openHits(s)
@@ -510,28 +510,28 @@ class PanModel(private val vm: MainViewModel, private val app: Application) {
 
     // ---- 下载
     /** BT 种子放在「下载/链接解析下载器/BT 种子」（和「网盘」「Telegram」并列），网盘的在「网盘/<网盘名>」 */
-    fun saveDir(provider: String) = if (provider == "torrent") File(PanEngine.downloadRoot().parentFile, "BT 种子").path
+    fun saveDir(provider: String) = if (provider == "torrent") File(PanEngine.downloadRoot().parentFile, I18n.t("u_5020a0b5")).path
         else File(PanEngine.downloadRoot(), PAN_PROVIDERS[provider] ?: provider).path
 
     fun download(s: PanShare) {
         if (s.adding || s.state != "list") return
         // 文件夹还没读完、又只勾了里面的一部分：要等读完才知道勾了哪些
         if (visible(s).any { it.loading && it.state == ToggleableState.Indeterminate }) {
-            vm.toast("文件夹还在读取，读完再点下载"); return
+            vm.toast(I18n.t("u_87a6e476")); return
         }
         val picked = picked(s)
-        if (picked.isEmpty()) { vm.toast("还没有勾选要下载的文件"); return }
+        if (picked.isEmpty()) { vm.toast(I18n.t("u_34f9ffac")); return }
         if (s.note.isNotEmpty()) { vm.toast(s.note); return }
         val dir = File(saveDir(s.provider))
         if (!dir.isDirectory && !dir.mkdirs()) {
-            vm.toast("没法写入「下载/${Storage.FOLDER}/网盘」：请在系统设置里允许本应用使用存储空间")
+            vm.toast(I18n.t("u_333a53d6", Storage.FOLDER))
             return
         }
         s.adding = true
-        s.addNote = "正在添加…"
+        s.addNote = I18n.t("u_12c5c83f")
         // BT：一个种子一个任务，标题就是种子名（下下来就是这个名字的文件夹）
         val title = if (s.provider == "torrent") s.title.ifEmpty { picked[0].name }
-            else if (picked.size == 1) picked[0].name else "${s.title.ifEmpty { picked[0].name }} 等 ${picked.size} 项"
+            else if (picked.size == 1) picked[0].name else I18n.t("u_2793cde8", s.title.ifEmpty { picked[0].name }, picked.size)
         val entries = JSONArray(picked.map { it.entry })
         s.req = PanEngine.call("addShareTasks", JSONObject().put("sessionId", s.session).put("entries", entries)
             .put("saveDir", dir.path)) { r, e ->
@@ -539,14 +539,14 @@ class PanModel(private val vm: MainViewModel, private val app: Application) {
             s.adding = false
             s.addNote = ""
             if (e.isNotEmpty()) {
-                if ("过期" in e) { vm.toast("解析结果过期了，已重新打开分享，请再点一次下载"); open(s) }
-                else vm.toast("添加失败：$e")
+                if (I18n.t("u_7cf7bfff") in e) { vm.toast(I18n.t("u_a3794237")); open(s) }
+                else vm.toast(I18n.t("u_93889261", e))
                 return@call
             }
             val res = r as? JSONObject ?: return@call
             val added = res.optJSONArray("added") ?: JSONArray()
             val errors = res.optJSONArray("errors")?.length() ?: 0
-            if (added.length() == 0) { vm.toast("没有加入任何文件" + if (errors > 0) "：${res.getJSONArray("errors").getString(0)}" else ""); return@call }
+            if (added.length() == 0) { vm.toast(I18n.t("u_f32bd61a") + if (errors > 0) "：${res.getJSONArray("errors").getString(0)}" else ""); return@call }
             val ids = List(added.length()) { added.getJSONObject(it).optString("id") }
             for (i in 0 until added.length()) PanTask.from(added.getJSONObject(i)).let { PanEngine.tasks.putIfAbsent(it.id, it) }
             val b = PanBatch(System.currentTimeMillis(), s.provider, title, s.shareUrl(), dir.path, ids, System.currentTimeMillis(), "active")
@@ -555,8 +555,8 @@ class PanModel(private val vm: MainViewModel, private val app: Application) {
             s.batchIds.add(b.id)
             saveBatches()
             DownloadService.start(app)
-            vm.toast(if (s.provider == "torrent") "✓ 已开始下载：$title，进度在通知栏"
-                     else "✓ 已开始下载 ${ids.size} 个文件，进度在通知栏" + if (errors > 0) "（$errors 个没加进去）" else "")
+            vm.toast(if (s.provider == "torrent") I18n.t("u_f2b2884b", title)
+                     else I18n.t("u_31db456b", ids.size) + if (errors > 0) I18n.t("u_8cc854ea", errors) else "")
         }
     }
 
@@ -588,12 +588,12 @@ class PanModel(private val vm: MainViewModel, private val app: Application) {
                 b.state = "done"
                 changed = true
                 val what = when (b.provider) { "telegram" -> "Telegram"; "torrent" -> "BT "; else -> "网盘" }
-                vm.toast("✓ ${what}下载完成：${b.title}")
+                vm.toast(I18n.t("u_7721e774", what, b.title))
                 Notifier.panDone(app, b.title, st.files, b.saveDir, what)
                 vm.cloud.batchFinished(b)
             } else if (st.failed > 0 && warned[b.id] != st.failed) {
                 warned[b.id] = st.failed
-                vm.toast("${b.title}：" + (if (st.total > 1) "${st.failed} 个文件下载失败" else "下载失败") + "，可以在「下载」页重试")
+                vm.toast("${b.title}：" + (if (st.total > 1) I18n.t("u_a28f88b5", st.failed) else I18n.t("u_e0dab22b")) + I18n.t("u_a32dca5d"))
             }
         }
         if (changed) saveBatches()
@@ -647,25 +647,25 @@ class PanModel(private val vm: MainViewModel, private val app: Application) {
     }
 
     fun startLogin(provider: String) {
-        if (!PanEngine.alive) { vm.toast(PanEngine.error.ifEmpty { "网盘解析组件还没启动好，请稍后再试" }); return }
+        if (!PanEngine.alive) { vm.toast(PanEngine.error.ifEmpty { I18n.t("u_a3b6a547") }); return }
         val l = PanLogin(provider)
         login = l
         requestQr(l)
     }
 
     fun requestQr(l: PanLogin) {
-        l.status = "正在获取二维码…"
+        l.status = I18n.t("u_1bb1009b")
         l.expired = false
         l.image = null
         PanEngine.call("startQR", JSONObject().put("provider", l.provider)) { r, e ->
             val o = r as? JSONObject
-            if (e.isNotEmpty() || o == null) { l.status = "获取二维码失败：$e"; l.expired = true; return@call }
+            if (e.isNotEmpty() || o == null) { l.status = I18n.t("u_1182a3fc", e); l.expired = true; return@call }
             l.qrId = o.optString("id")
             l.hint = o.optString("hint")
             val bytes = runCatching { android.util.Base64.decode(o.optString("image").substringAfter(","), android.util.Base64.DEFAULT) }.getOrNull()
             l.png = bytes
             l.image = bytes?.let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
-            l.status = "等待扫码…"
+            l.status = I18n.t("u_01e03796")
         }
     }
 
@@ -675,12 +675,12 @@ class PanModel(private val vm: MainViewModel, private val app: Application) {
         PanEngine.call("pollQR", JSONObject().put("provider", l.provider).put("qrId", l.qrId)) { r, e ->
             if (login !== l) return@call
             val o = r as? JSONObject
-            if (e.isNotEmpty() || o == null) { l.status = "查询失败：$e"; return@call }
+            if (e.isNotEmpty() || o == null) { l.status = I18n.t("u_c9906a8e", e); return@call }
             when (o.optString("state")) {
-                "waiting" -> l.status = "等待扫码…"
-                "scanned" -> l.status = "已扫码，请在手机上确认登录"
-                "expired" -> { l.status = "二维码已过期"; l.expired = true }
-                "rejected" -> { l.status = "已在手机上取消"; l.expired = true }
+                "waiting" -> l.status = I18n.t("u_01e03796")
+                "scanned" -> l.status = I18n.t("u_221e6344")
+                "expired" -> { l.status = I18n.t("u_04526576"); l.expired = true }
+                "rejected" -> { l.status = I18n.t("u_cf3b6bfc"); l.expired = true }
                 "confirmed" -> loggedIn(l.provider, o.optJSONObject("account"))
             }
         }
@@ -688,7 +688,7 @@ class PanModel(private val vm: MainViewModel, private val app: Application) {
 
     fun loginToken(provider: String, token: String) {
         PanEngine.call("loginToken", JSONObject().put("provider", provider).put("token", token.trim())) { r, e ->
-            if (e.isNotEmpty()) vm.toast("登录失败：$e") else loggedIn(provider, r as? JSONObject)
+            if (e.isNotEmpty()) vm.toast(I18n.t("u_69c56d5d", e)) else loggedIn(provider, r as? JSONObject)
         }
     }
 
@@ -696,7 +696,7 @@ class PanModel(private val vm: MainViewModel, private val app: Application) {
         login = null
         val who = acc?.optString("nickname").orEmpty()
         val vip = acc?.optString("vip").orEmpty()
-        vm.toast("✓ 已登录${PAN_PROVIDERS[provider]}" + (if (who.isNotEmpty()) "：$who" else "") + (if (vip.isNotEmpty()) "（$vip）" else ""))
+        vm.toast(I18n.t("u_14db0720", PAN_PROVIDERS[provider]) + (if (who.isNotEmpty()) "：$who" else "") + (if (vip.isNotEmpty()) "（$vip）" else ""))
         refreshAccounts()
         shares.filter { it.provider == provider && it.state == "list" }.forEach { s ->
             PanEngine.call("downloadNote", JSONObject().put("sessionId", s.session)) { r, e ->
@@ -732,7 +732,7 @@ class PanModel(private val vm: MainViewModel, private val app: Application) {
     fun changeSetting(key: String, value: Int) {
         val st = JSONObject(PanEngine.settings.toString()).put(key, value)
         PanEngine.call("saveSettings", JSONObject().put("settings", st)) { r, e ->
-            if (e.isNotEmpty()) vm.toast("保存失败：$e")
+            if (e.isNotEmpty()) vm.toast(I18n.t("u_4d0ac8d0", e))
             refreshSettings()
         }
     }

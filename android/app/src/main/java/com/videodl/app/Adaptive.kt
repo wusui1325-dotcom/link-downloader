@@ -1,6 +1,9 @@
 package com.videodl.app
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -118,18 +121,22 @@ private fun RailItem(
     badge: String = "",
     onClick: () -> Unit,
 ) {
+    val interaction = remember { MutableInteractionSource() }
+    val bgColor by animateColorAsState(if (selected) P.selected else Color.Transparent, tween(180), label = "railBg")
+    val iconColor by animateColorAsState(if (selected) P.text else P.text2, tween(180), label = "railIcon")
     Column(
         Modifier
+            .pressScale(interaction, pressedScale = 0.94f)
             .padding(vertical = 3.dp)
             .width(60.dp)
             .clip(RoundedCornerShape(12.dp))
-            .background(if (selected) P.selected else Color.Transparent)
-            .clickable(onClick = onClick)
+            .background(bgColor)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .padding(vertical = 7.dp, horizontal = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box {
-            LIcon(icon, if (selected) P.text else P.text2, 20.dp)
+            LIcon(icon, iconColor, 20.dp)
             if (badge.isNotEmpty()) {
                 Text(
                     badge,

@@ -97,7 +97,7 @@ object AvatarStore {
             if (m > SRC_MAX) decoder.setTargetSize(max(1, w * SRC_MAX / m), max(1, h * SRC_MAX / m))
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE      // 要在普通 Canvas 上裁剪，不能用硬件位图
         }
-    }.onFailure { android.util.Log.w("videodl", "读取头像图片失败", it) }.getOrNull()?.takeIf { min(it.width, it.height) >= 8 }
+    }.onFailure { android.util.Log.w("videodl", I18n.t("u_11ef4269"), it) }.getOrNull()?.takeIf { min(it.width, it.height) >= 8 }
 
     fun loadSaved(ctx: Context): AvatarEdit? {
         val d = dir(ctx)
@@ -248,12 +248,12 @@ fun AvatarEditorScreen(edit: AvatarEdit, onCancel: () -> Unit, onPickOther: () -
     val model = remember(edit) { CropModel(edit.bitmap, edit.state) }
     BackHandler { onCancel() }
     Column(Modifier.fillMaxSize().background(P.bg).statusBarsPadding().navigationBarsPadding()) {
-        TopBar("编辑头像", onCancel) {
-            PrimaryButton("保存", Modifier.padding(end = 6.dp)) {
+        TopBar(I18n.t("u_5e863215"), onCancel) {
+            PrimaryButton(I18n.t("action_save"), Modifier.padding(end = 6.dp)) {
                 if (model.radius > 0f) onSave(model.result(), model.state(), if (edit.isNew) edit.bitmap else null)
             }
         }
-        Text("双指缩放、拖动，选出圆圈里的部分；双击复位", fontSize = 13.sp, color = P.text3,
+        Text(I18n.t("u_31463654"), fontSize = 13.sp, color = P.text3,
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
         Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(18.dp))
             .background(Color(0xFF1C1C1B))) {
@@ -269,9 +269,9 @@ fun AvatarEditorScreen(edit: AvatarEdit, onCancel: () -> Unit, onPickOther: () -
             Spacer(Modifier.width(10.dp))
             CropPreview(model, 32.dp)
             Spacer(Modifier.weight(1f))
-            OutlineButton("旋转", icon = LineIcons.Rotate) { model.rotate() }
+            OutlineButton(I18n.t("u_a69e51e5"), icon = LineIcons.Rotate) { model.rotate() }
             Spacer(Modifier.width(8.dp))
-            OutlineButton("换一张", icon = LineIcons.Image, onClick = onPickOther)
+            OutlineButton(I18n.t("u_e656beb0"), icon = LineIcons.Image, onClick = onPickOther)
         }
     }
 }

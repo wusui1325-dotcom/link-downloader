@@ -16,7 +16,7 @@
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
 
     <application
-        android:name="com.chaquo.python.android.PyApplication"
+        android:name=".AppApplication"
         android:label="链接解析下载器"
         android:allowBackup="false"
         android:fullBackupContent="false"

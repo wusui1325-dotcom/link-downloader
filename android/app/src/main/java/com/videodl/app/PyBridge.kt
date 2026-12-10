@@ -2,6 +2,7 @@ package com.videodl.app
 
 import android.content.Context
 import com.chaquo.python.Python
+import com.chaquo.python.android.AndroidPlatform
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -14,6 +15,9 @@ object PyBridge {
         if (initialized) return
         synchronized(this) {
             if (!initialized) {
+                if (!Python.isStarted()) {
+                    Python.start(AndroidPlatform(ctx.applicationContext))
+                }
                 // SecureStore：登录信息（B站、网站 cookies）用 Android Keystore 里的密钥加密保存
                 module.callAttr("init", ctx.filesDir.absolutePath, ctx.cacheDir.absolutePath, SecureStore)
                 JsEngine.attach(ctx)

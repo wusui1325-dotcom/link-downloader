@@ -112,12 +112,12 @@ class SiteLoginActivity : ComponentActivity() {
             }
             VdTheme(mode, prefs.getBoolean("dark_oled", false)) {
                 var status by remember { mutableStateOf(
-                    (if (site.names.isEmpty()) "在下面登录，登录好以后点右上角的「完成」" else "在下面登录，登录好以后会自动保存；没有反应就点右上角的「完成」") +
-                        "。请用这个网站自己的账号密码登录：谷歌不允许在 App 里登录谷歌账号（「使用 Google 继续」会被拒绝），" +
-                        "要用谷歌账号的话请在电脑版上登录") }
+                    (if (site.names.isEmpty()) I18n.t("u_3d8326ab") else I18n.t("u_2f964b88")) +
+                        I18n.t("u_b5335e37") +
+                        I18n.t("u_34971722")) }
                 Column(Modifier.fillMaxSize().background(P.bg).systemBarsPadding()) {
-                    TopBar("登录 ${site.name}", { finish() }) {
-                        TextButton(onClick = { save(manual = true) { status = it } }) { Text("完成", color = P.accent, fontSize = 15.sp) }
+                    TopBar(I18n.t("u_0e5eb0fa", site.name), { finish() }) {
+                        TextButton(onClick = { save(manual = true) { status = it } }) { Text(I18n.t("u_33246f6a"), color = P.accent, fontSize = 15.sp) }
                     }
                     Text(status, fontSize = 12.sp, color = P.text3, modifier = Modifier.padding(16.dp, 4.dp, 16.dp, 8.dp))
                     WebPage()
@@ -129,7 +129,7 @@ class SiteLoginActivity : ComponentActivity() {
                     while (site.names.isNotEmpty()) {
                         delay(1000)
                         if (!saving && loggedIn()) {
-                            status = "已检测到登录，正在保存…"
+                            status = I18n.t("u_2cc8f264")
                             delay(1500)               // 等登录后的跳转走完
                             save(manual = false) { status = it }
                             break
@@ -193,11 +193,11 @@ class SiteLoginActivity : ComponentActivity() {
         if (saving) return
         val cookies = collect()
         if (cookies.length() == 0) {
-            if (manual) onStatus("这个网站还没有登录信息：请先在下面登录")
+            if (manual) onStatus(I18n.t("u_6b061d1d"))
             return
         }
         saving = true
-        onStatus("正在保存登录信息…")
+        onStatus(I18n.t("u_25a6f3e0"))
         CookieManager.getInstance().flush()
         lifecycleScope.launch(Dispatchers.IO) {
             val r = runCatching { PyBridge.saveSiteCookies(site.key, cookies.toString()) }.getOrNull()
@@ -207,7 +207,7 @@ class SiteLoginActivity : ComponentActivity() {
                     finish()
                 } else {
                     saving = false
-                    onStatus(r?.optString("error")?.ifEmpty { null } ?: "保存登录信息失败，请重试")
+                    onStatus(r?.optString("error")?.ifEmpty { null } ?: I18n.t("u_8e728519"))
                 }
             }
         }

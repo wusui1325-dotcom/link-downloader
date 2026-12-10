@@ -23,8 +23,8 @@ import java.io.File
 
 /** 扫描分类（顺序就是界面里的顺序）；post = 链接指向的那条消息 */
 val TG_KINDS = listOf("video", "audio", "voice", "round", "file")
-val TG_KIND_NAMES = linkedMapOf("post" to "这条消息", "video" to "视频", "audio" to "音频", "voice" to "语音",
-    "round" to "视频消息", "file" to "文件")
+val TG_KIND_NAMES = linkedMapOf("post" to I18n.t("u_974c1baa"), "video" to I18n.t("u_fa4e33b6"), "audio" to I18n.t("u_461189f1"), "voice" to I18n.t("u_7a73e125"),
+    "round" to I18n.t("u_b07977ee"), "file" to I18n.t("u_49deaf7d"))
 const val TG_PROVIDER = "telegram"
 const val TG_BATCH = 100
 
@@ -169,11 +169,11 @@ class TgModel(private val vm: MainViewModel, private val app: Application) {
         fun safeDirName(name: String): String {
             val s = name.replace(Regex("[\\\\/:*?\"<>|\\u0000-\\u001f]+"), " ").replace(Regex("\\s+"), " ")
                 .trim().trimEnd('.', ' ').take(60).trimEnd('.', ' ')
-            return s.ifEmpty { "Telegram 频道" }
+            return s.ifEmpty { I18n.t("u_63a165ea") }
         }
 
         fun fmtCount(n: Int): String = if (n >= 10000) {
-            "%.1f".format(n / 10000.0).trimEnd('0').trimEnd('.') + " 万"
+            "%.1f".format(n / 10000.0).trimEnd('0').trimEnd('.') + I18n.t("u_b8c6e2a5")
         } else "$n"
     }
 
@@ -233,9 +233,9 @@ class TgModel(private val vm: MainViewModel, private val app: Application) {
             }
             val res = r as? JSONObject
             if (e.isNotEmpty() || res == null) {
-                val needLogin = "请先登录" in e || "登录已" in e || "API ID" in e
+                val needLogin = I18n.t("u_a323ce0e") in e || I18n.t("u_e86b6dd3") in e || "API ID" in e
                 s.state = if (needLogin) "login" else "error"
-                s.error = e.ifEmpty { "打开失败" }
+                s.error = e.ifEmpty { I18n.t("u_e1ae8ece") }
                 return@call
             }
             s.res = res
@@ -310,8 +310,8 @@ class TgModel(private val vm: MainViewModel, private val app: Application) {
             s.scanNote = ""
             if (s !in shares) return@call
             if (e.isNotEmpty()) {
-                if ("过期" in e) { vm.toast("频道打开太久了，已重新打开"); open(s) }
-                else if (e != "已取消") vm.toast("扫描失败：$e")
+                if (I18n.t("u_7cf7bfff") in e) { vm.toast(I18n.t("u_067cdc02")); open(s) }
+                else if (e != "已取消") vm.toast(I18n.t("u_3695d7e2", e))
                 return@call
             }
             val res = r as? JSONObject ?: return@call
@@ -337,7 +337,7 @@ class TgModel(private val vm: MainViewModel, private val app: Application) {
     fun stopScan(s: TgShare) {
         if (s.scanReq != 0L) {
             PanEngine.interrupt(s.scanReq)          // 已经扫到的还会返回
-            s.scanNote = "正在停止…"
+            s.scanNote = I18n.t("u_a6dd18c3")
         }
     }
 
@@ -346,7 +346,7 @@ class TgModel(private val vm: MainViewModel, private val app: Application) {
         if (p.optString("kind") != s.scanning) return
         val n = p.optInt("loaded")
         val total = p.optInt("total")
-        s.scanNote = if (total > 0) "正在扫描 $n / $total" else "正在扫描 $n"
+        s.scanNote = if (total > 0) I18n.t("u_9dd93ae5", n, total) else I18n.t("u_ef46cf6a", n)
     }
 
     fun switchKind(s: TgShare, kind: String) {
@@ -374,29 +374,29 @@ class TgModel(private val vm: MainViewModel, private val app: Application) {
     fun download(s: TgShare) {
         if (s.adding || s.state != "list") return
         val picked = s.picked()
-        if (picked.isEmpty()) { vm.toast("还没有勾选要下载的文件"); return }
+        if (picked.isEmpty()) { vm.toast(I18n.t("u_34f9ffac")); return }
         val dir = File(s.saveDir.ifEmpty { File(root(), safeDirName(s.title)).path })
         if (!dir.isDirectory && !dir.mkdirs()) {
-            vm.toast("没法写入「下载/${Storage.FOLDER}/Telegram」：请在系统设置里允许本应用使用存储空间")
+            vm.toast(I18n.t("u_1c2ffd6f", Storage.FOLDER))
             return
         }
         s.adding = true
-        val title = if (picked.size == 1) picked[0].title else "${s.title} · ${picked.size} 个文件"
+        val title = if (picked.size == 1) picked[0].title else I18n.t("u_b569fc78", s.title, picked.size)
         val ids = picked.map { it.id }
         s.req = PanEngine.call("tgDownload", JSONObject().put("sessionId", s.session).put("ids", JSONArray(ids))
             .put("saveDir", dir.path)) { r, e ->
             s.req = 0
             s.adding = false
             if (e.isNotEmpty()) {
-                if ("过期" in e) { vm.toast("频道打开太久了，已重新打开，请重新勾选后再点下载"); open(s) }
-                else vm.toast("添加失败：$e")
+                if (I18n.t("u_7cf7bfff") in e) { vm.toast(I18n.t("u_d015eb17")); open(s) }
+                else vm.toast(I18n.t("u_93889261", e))
                 return@call
             }
             val res = r as? JSONObject ?: return@call
             val added = res.optJSONArray("added") ?: JSONArray()
             val errors = res.optJSONArray("errors")?.length() ?: 0
             if (added.length() == 0) {
-                vm.toast("没有加入任何文件" + if (errors > 0) "：${res.getJSONArray("errors").getString(0)}" else "")
+                vm.toast(I18n.t("u_f32bd61a") + if (errors > 0) "：${res.getJSONArray("errors").getString(0)}" else "")
                 return@call
             }
             val taskIds = List(added.length()) { added.getJSONObject(it).optString("id") }
@@ -407,7 +407,7 @@ class TgModel(private val vm: MainViewModel, private val app: Application) {
             s.batchIds.add(b.id)
             picked.forEach { it.checked = false; it.state = "queued" }
             DownloadService.start(app)
-            vm.toast("✓ 已开始下载 ${taskIds.size} 个文件，进度在通知栏" + if (errors > 0) "（$errors 个没加进去）" else "")
+            vm.toast(I18n.t("u_31db456b", taskIds.size) + if (errors > 0) I18n.t("u_8cc854ea", errors) else "")
             vm.maybeAskBattery()
         }
     }
@@ -431,7 +431,7 @@ class TgModel(private val vm: MainViewModel, private val app: Application) {
 
     // ---------------------------------------------------------------- 登录
     fun startLogin(after: (() -> Unit)? = null) {
-        if (!PanEngine.alive) { vm.toast(PanEngine.error.ifEmpty { "解析组件还没启动好，请稍后再试" }); return }
+        if (!PanEngine.alive) { vm.toast(PanEngine.error.ifEmpty { I18n.t("u_e3b727e2") }); return }
         afterLogin = after
         refreshStatus { st ->
             val l = TgLogin(if (st.optBoolean("hasApi")) "phone" else "api")
@@ -453,11 +453,11 @@ class TgModel(private val vm: MainViewModel, private val app: Application) {
         l.stage = ""
         l.qr = null
         l.qrSeq = -1
-        l.status = "正在连接 Telegram…"
+        l.status = I18n.t("u_ca0c2a54")
         l.error = false
         PanEngine.call("tgLoginQR") { r, e ->
             if (login !== l || l.mode != "qr") return@call
-            if (e.isNotEmpty() || r !is JSONObject) { l.status = "获取二维码失败：$e"; l.error = true; return@call }
+            if (e.isNotEmpty() || r !is JSONObject) { l.status = I18n.t("u_1182a3fc", e); l.error = true; return@call }
             apply(l, r)
         }
     }
@@ -471,7 +471,7 @@ class TgModel(private val vm: MainViewModel, private val app: Application) {
     fun sendCode(l: TgLogin, phone: String) {
         if (phone.isBlank() || l.busy) return
         l.busy = true
-        l.status = "正在发送验证码…"
+        l.status = I18n.t("u_d4edb9fb")
         l.error = false
         PanEngine.call("tgSendCode", JSONObject().put("phone", phone)) { r, e ->
             l.busy = false
@@ -492,7 +492,7 @@ class TgModel(private val vm: MainViewModel, private val app: Application) {
     fun signIn(l: TgLogin, code: String) {
         if (code.isBlank() || l.busy) return
         l.busy = true
-        l.status = "正在登录…"
+        l.status = I18n.t("u_8a62b007")
         l.error = false
         PanEngine.call("tgSignIn", JSONObject().put("code", code)) { r, e ->
             l.busy = false
@@ -505,7 +505,7 @@ class TgModel(private val vm: MainViewModel, private val app: Application) {
     fun password(l: TgLogin, pw: String) {
         if (pw.isEmpty() || l.busy) return
         l.busy = true
-        l.status = "正在验证密码…"
+        l.status = I18n.t("u_9d98e5d7")
         l.error = false
         PanEngine.call("tgPassword", JSONObject().put("password", pw)) { r, e ->
             l.busy = false
@@ -519,13 +519,13 @@ class TgModel(private val vm: MainViewModel, private val app: Application) {
         val p = if (reset) JSONObject().put("apiId", 0).put("apiHash", "")
         else {
             val n = id.trim().toIntOrNull()
-            if (n == null) { l.status = "api_id 应该是一串数字"; l.error = true; return }
+            if (n == null) { l.status = I18n.t("u_2d883771"); l.error = true; return }
             JSONObject().put("apiId", n).put("apiHash", hash.trim())
         }
         PanEngine.call("tgSetApi", p) { r, e ->
             if (e.isNotEmpty() || r !is JSONObject) { l.status = e; l.error = true; return@call }
             status = r
-            if (r.optBoolean("hasApi")) setMode(l, "phone") else { l.status = "还没有可用的 API 凭据"; l.error = true }
+            if (r.optBoolean("hasApi")) setMode(l, "phone") else { l.status = I18n.t("u_37bf15cc"); l.error = true }
         }
     }
 
@@ -540,7 +540,7 @@ class TgModel(private val vm: MainViewModel, private val app: Application) {
                     l.qr = bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
                 }
                 l.expiresIn = st.optInt("expiresIn")
-                l.status = "等待扫码…"
+                l.status = I18n.t("u_01e03796")
                 l.error = false
             }
             "code" -> {
@@ -556,14 +556,14 @@ class TgModel(private val vm: MainViewModel, private val app: Application) {
             "done" -> {
                 login = null
                 val who = st.optJSONObject("user")?.optString("name").orEmpty()
-                vm.toast("✓ 已登录 Telegram" + if (who.isNotEmpty()) "：$who" else "")
+                vm.toast(I18n.t("u_57f59fa8") + if (who.isNotEmpty()) "：$who" else "")
                 refreshStatus()
                 shares.filter { it.state == "login" }.forEach { open(it) }
                 afterLogin?.invoke()
                 afterLogin = null
                 return
             }
-            "error" -> { l.status = st.optString("error").ifEmpty { "登录失败" }; l.error = true }
+            "error" -> { l.status = st.optString("error").ifEmpty { I18n.t("u_aeb6c8a8") }; l.error = true }
         }
         l.stage = stage
     }
@@ -576,14 +576,14 @@ class TgModel(private val vm: MainViewModel, private val app: Application) {
 
     fun logout() {
         PanEngine.call("tgLogout") { _, e ->
-            vm.toast(if (e.isNotEmpty()) "退出登录出错：$e" else "已退出 Telegram 登录")
+            vm.toast(if (e.isNotEmpty()) I18n.t("u_94b049c1", e) else I18n.t("u_9f97d0e9"))
             refreshStatus()
         }
     }
 
     // ---------------------------------------------------------------- 我加入的频道和群组
     fun openPicker() {
-        if (!PanEngine.alive) { vm.toast(PanEngine.error.ifEmpty { "解析组件还没启动好，请稍后再试" }); return }
+        if (!PanEngine.alive) { vm.toast(PanEngine.error.ifEmpty { I18n.t("u_e3b727e2") }); return }
         refreshStatus { st ->
             if (!st.optBoolean("loggedIn")) { startLogin { openPicker() }; return@refreshStatus }
             val p = TgPicker()
@@ -591,7 +591,7 @@ class TgModel(private val vm: MainViewModel, private val app: Application) {
             PanEngine.call("tgDialogs") { r, e ->
                 if (picker !== p) return@call
                 val arr = r as? JSONArray
-                if (e.isNotEmpty() || arr == null) { p.error = "读取失败：$e"; return@call }
+                if (e.isNotEmpty() || arr == null) { p.error = I18n.t("u_7e7ec9aa", e); return@call }
                 p.dialogs = List(arr.length()) { arr.getJSONObject(it) }
             }
         }

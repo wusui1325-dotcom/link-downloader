@@ -1,5 +1,7 @@
 package com.videodl.app
 
+import androidx.compose.animation.AnimatedContent
+
 import android.Manifest
 import android.content.ClipboardManager
 import android.content.Context
@@ -79,12 +81,17 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         handleShare(intent)
-        // 安卓 13+ 需要用户允许，才能在通知栏显示下载进度
+        setContent { App(vm, this) }
+        // 延后到首帧渲染之后再检查通知权限，避免冷启动首帧被系统弹窗阻塞
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            askNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
+            window.decorView.post {
+                if (!vm.showOnboarding &&
+                    checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                    askNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+            }
         }
-        setContent { App(vm, this) }
     }
 
     override fun onResume() {
@@ -127,7 +134,7 @@ fun openUri(ctx: Context, uri: Uri, mime: String, vm: MainViewModel) {
 }
 
 /** 12345 → 1.2万 */
-fun fmtCount(n: Int): String = if (n >= 10000) String.format(Locale.CHINA, "%.1f万", n / 10000.0).replace(".0万", "万") else n.toString()
+fun fmtCount(n: Int): String = if (n >= 10000) String.format(Locale.CHINA, "%.1f万", n / 10000.0).replace(I18n.t("u_5757d4ea"), I18n.t("u_0d3bc6b0")) else n.toString()
 
 fun openWeb(ctx: Context, url: String) {
     runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
@@ -214,20 +221,26 @@ fun App(vm: MainViewModel, activity: ComponentActivity) {
 
         val mainContent: @Composable () -> Unit = {
             Box(Modifier.fillMaxSize().background(P.bg)) {
-                when (page) {
-                    "tasks" -> TasksScreen(vm) { page = "home" }
-                    "history" -> HistoryScreen(vm, { page = "home" }, goHome)
-                    "search" -> SearchScreen(vm, { page = "home" }, openSection, goHome)
-                    "settings" -> SettingsScreen(vm, chooseAvatar) { page = "home" }
-                    else -> HomeScreen(
-                        vm = vm,
-                        focus = focus,
-                        openDrawer = {
-                            if (adaptive.isTablet) tabletSidebarOpen = !tabletSidebarOpen
-                            else scope.launch { drawer.open() }
-                        },
-                        goTasks = { go("tasks") },
-                    )
+                AnimatedContent(
+                    targetState = page,
+                    transitionSpec = { Motion.screenTransition() },
+                    label = "main-page",
+                ) { curPage ->
+                    when (curPage) {
+                        "tasks" -> TasksScreen(vm) { page = "home" }
+                        "history" -> HistoryScreen(vm, { page = "home" }, goHome)
+                        "search" -> SearchScreen(vm, { page = "home" }, openSection, goHome)
+                        "settings" -> SettingsScreen(vm, chooseAvatar) { page = "home" }
+                        else -> HomeScreen(
+                            vm = vm,
+                            focus = focus,
+                            openDrawer = {
+                                if (adaptive.isTablet) tabletSidebarOpen = !tabletSidebarOpen
+                                else scope.launch { drawer.open() }
+                            },
+                            goTasks = { go("tasks") },
+                        )
+                    }
                 }
                 Box(Modifier.navigationBarsPadding().imePadding()) {
                     ToastHost(vm.message, vm.toastSeq, bottom = if (page == "home") 116.dp else 28.dp)
@@ -239,29 +252,35 @@ fun App(vm: MainViewModel, activity: ComponentActivity) {
             // Android 平板 / 折叠屏双栏常驻布局：展开侧边栏或精简导航栏 + 右侧主内容区
             Row(Modifier.fillMaxSize().background(P.bg)) {
                 val showFullSidebar = if (adaptive.isExpanded) tabletSidebarOpen else !tabletSidebarOpen
-                if (showFullSidebar) {
-                    Box(Modifier.width(adaptive.sidebarWidth).fillMaxHeight()) {
-                        ScaledText(vm.sideFontScale / 100f) {
-                            Drawer(
-                                vm = vm,
-                                page = page,
-                                onNavigate = ::go,
-                                onNew = onNewLink,
-                                onSection = openSection,
-                                goHome = goHome,
-                                isPermanent = true,
-                                onCollapse = { tabletSidebarOpen = !tabletSidebarOpen },
-                            )
+                AnimatedContent(
+                    targetState = showFullSidebar,
+                    transitionSpec = { Motion.horizontalTransition(forward = targetState) },
+                    label = "tablet-sidebar",
+                ) { expanded ->
+                    if (expanded) {
+                        Box(Modifier.width(adaptive.sidebarWidth).fillMaxHeight()) {
+                            ScaledText(vm.sideFontScale / 100f) {
+                                Drawer(
+                                    vm = vm,
+                                    page = page,
+                                    onNavigate = ::go,
+                                    onNew = onNewLink,
+                                    onSection = openSection,
+                                    goHome = goHome,
+                                    isPermanent = true,
+                                    onCollapse = { tabletSidebarOpen = !tabletSidebarOpen },
+                                )
+                            }
                         }
+                    } else {
+                        TabletNavRail(
+                            vm = vm,
+                            page = page,
+                            onNavigate = ::go,
+                            onNew = onNewLink,
+                            onExpandSidebar = { tabletSidebarOpen = !tabletSidebarOpen },
+                        )
                     }
-                } else {
-                    TabletNavRail(
-                        vm = vm,
-                        page = page,
-                        onNavigate = ::go,
-                        onNew = onNewLink,
-                        onExpandSidebar = { tabletSidebarOpen = !tabletSidebarOpen },
-                    )
                 }
                 Box(Modifier.width(1.dp).fillMaxHeight().background(P.border))
                 Box(Modifier.weight(1f).fillMaxHeight()) { mainContent() }
@@ -290,7 +309,7 @@ fun App(vm: MainViewModel, activity: ComponentActivity) {
         if (vm.showAppUpdate) AppUpdateDialog(vm)
         if (vm.showCookieHelp) CookieHelpDialog(vm)
         if (vm.showCookieManager) CookieManagerDialog(vm)
-        vm.diagText?.let { VdAlert("弹幕版详情", it, "知道了", onConfirm = { vm.diagText = null }, onDismiss = { vm.diagText = null }) }
+        vm.diagText?.let { VdAlert(I18n.t("status_danmaku_details"), it, I18n.t("action_ok"), onConfirm = { vm.diagText = null }, onDismiss = { vm.diagText = null }) }
         vm.renaming?.let { RenameDialog(it, vm) }
         vm.moving?.let { MoveDialog(it, vm) }
         vm.renamingParse?.let { ParseRenameDialog(it, vm) }
@@ -423,7 +442,7 @@ private fun RecentRow(h: HistoryRecord, vm: MainViewModel, goHome: () -> Unit) {
             Text(h.title, fontSize = 14.sp, color = if (h.exists) P.text else P.text3, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f))
             vm.cloud.status("rec:${h.id}")?.takeIf { it.first != "已传到云盘" }?.let { (t, col) ->
-                Text("  " + t.removePrefix("云盘 "), fontSize = 11.sp, color = col, maxLines = 1)
+                Text("  " + t.removePrefix(I18n.t("u_fefca6ca")), fontSize = 11.sp, color = col, maxLines = 1)
             }
         }
         RecordMenu(h, vm, menu, { menu = false }, goHome)
@@ -432,7 +451,7 @@ private fun RecentRow(h: HistoryRecord, vm: MainViewModel, goHome: () -> Unit) {
 
 private fun openRecord(ctx: Context, h: HistoryRecord, vm: MainViewModel) {
     if (h.exists) openUri(ctx, Uri.parse(h.uri), "video/*", vm)
-    else vm.toast("文件已被删除，可以长按选「重新解析」再下载一次")
+    else vm.toast(I18n.t("toast_file_deleted"))
 }
 
 /** 一条下载记录的菜单（侧边栏、历史记录、搜索通用） */
@@ -440,21 +459,21 @@ private fun openRecord(ctx: Context, h: HistoryRecord, vm: MainViewModel) {
 private fun RecordMenu(h: HistoryRecord, vm: MainViewModel, expanded: Boolean, onDismiss: () -> Unit, goHome: () -> Unit) {
     val ctx = LocalContext.current
     DropdownMenu(expanded, onDismiss, containerColor = P.surface, shape = RoundedCornerShape(14.dp)) {
-        if (h.exists) MenuItem(LineIcons.PlayCircle, "打开") { onDismiss(); openUri(ctx, Uri.parse(h.uri), "video/*", vm) }
-        MenuItem(LineIcons.Edit, "重命名") { onDismiss(); vm.renaming = h }
-        MenuItem(LineIcons.FolderMove, "移至分区") { onDismiss(); vm.moving = h }
-        if (h.url.isNotEmpty()) MenuItem(LineIcons.Refresh, "重新解析") { onDismiss(); vm.submitUrls(listOf(h.url)); goHome() }
-        if (commentSupported(h.url)) MenuItem(LineIcons.Chat, "抓取评论") { onDismiss(); vm.openComments(h.url, h.title) }
+        if (h.exists) MenuItem(LineIcons.PlayCircle, I18n.t("action_open")) { onDismiss(); openUri(ctx, Uri.parse(h.uri), "video/*", vm) }
+        MenuItem(LineIcons.Edit, I18n.t("action_rename")) { onDismiss(); vm.renaming = h }
+        MenuItem(LineIcons.FolderMove, I18n.t("action_move_section")) { onDismiss(); vm.moving = h }
+        if (h.url.isNotEmpty()) MenuItem(LineIcons.Refresh, I18n.t("action_reparse")) { onDismiss(); vm.submitUrls(listOf(h.url)); goHome() }
+        if (commentSupported(h.url)) MenuItem(LineIcons.Chat, I18n.t("card_fetch_comments")) { onDismiss(); vm.openComments(h.url, h.title) }
         if (expanded && vm.cloud.loggedIn) {
             val fileId = remember(h.id) { vm.cloud.uploadedId(h.uri) }
-            if (fileId.isNotEmpty()) MenuItem(LineIcons.CloudUp, "在谷歌云盘中查看") {
+            if (fileId.isNotEmpty()) MenuItem(LineIcons.CloudUp, I18n.t("card_view_gdrive")) {
                 onDismiss(); openWeb(ctx, "https://drive.google.com/file/d/$fileId/view")
-            } else if (h.exists) MenuItem(LineIcons.CloudUp, "上传到谷歌云盘") { onDismiss(); vm.cloud.uploadRecord(h) }
-            if (vm.cloud.groups["rec:${h.id}"]?.state == "failed") MenuItem(LineIcons.Refresh, "重试上传到云盘") {
+            } else if (h.exists) MenuItem(LineIcons.CloudUp, I18n.t("card_upload_gdrive")) { onDismiss(); vm.cloud.uploadRecord(h) }
+            if (vm.cloud.groups["rec:${h.id}"]?.state == "failed") MenuItem(LineIcons.Refresh, I18n.t("card_retry_upload")) {
                 onDismiss(); vm.cloud.retry("rec:${h.id}")
             }
         }
-        MenuItem(LineIcons.Trash, "删除记录", P.err) { onDismiss(); vm.deleteHistory(h) }
+        MenuItem(LineIcons.Trash, I18n.t("card_delete_record"), P.err) { onDismiss(); vm.deleteHistory(h) }
     }
 }
 
@@ -492,7 +511,13 @@ private fun HomeScreen(vm: MainViewModel, focus: FocusRequester, openDrawer: () 
             }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            if ((vm.items.isEmpty() && vm.pan.shares.isEmpty() && vm.tg.shares.isEmpty()) || vm.fresh) EmptyHome(vm) else ResultList(vm)
+            AnimatedContent(
+                targetState = (vm.items.isEmpty() && vm.pan.shares.isEmpty() && vm.tg.shares.isEmpty()) || vm.fresh,
+                transitionSpec = { Motion.gentleFadeScale() },
+                label = "home-empty-vs-results",
+            ) { showEmpty ->
+                if (showEmpty) EmptyHome(vm) else ResultList(vm)
+            }
         }
         Composer(vm, focus)
     }
@@ -691,53 +716,53 @@ private fun MenuItem(icon: androidx.compose.ui.graphics.vector.ImageVector, text
 @Composable
 private fun DownloadOptionRows(vm: MainViewModel) {
     val tips = LocalShowTips.current
-    SettingsRow(LineIcons.Monitor, "编码偏好", when (vm.codecPref) {
-            "quality" -> "同一清晰度优先选 AV1 / H.265：画质差不多，文件小一半左右；很老的手机、电视可能放不了"
-            "best" -> "同一清晰度选数据量最大的版本：文件最大，画质最稳妥"
-            else -> "同一清晰度优先选 H.264：文件稍大，但任何手机、电脑、电视都能放"
+    SettingsRow(LineIcons.Monitor, I18n.t("opt_codec"), when (vm.codecPref) {
+            "quality" -> I18n.t("u_b2dfd66d")
+            "best" -> I18n.t("u_f4a06381")
+            else -> I18n.t("u_30460d26")
         }, subtitleIsTip = true) {
-        Choice(listOf("compat" to "兼容", "quality" to "体积", "best" to "画质"), vm.codecPref) { vm.chooseCodecPref(it) }
+        Choice(listOf("compat" to I18n.t("opt_codec_compat"), "quality" to I18n.t("opt_codec_size"), "best" to I18n.t("opt_codec_best")), vm.codecPref) { vm.chooseCodecPref(it) }
     }
-    SettingsRow(null, "显示 HDR / 杜比视界版本", if (vm.showHdr)
-                "开：清晰度列表里会多出 HDR、杜比视界版本。任何手机都能下载；要在支持 HDR 的屏幕上看，颜色才会更鲜艳"
-                else "关：只列出普通版本。如果视频只有 HDR 版本，会提示到这里打开", subtitleIsTip = true) {
+    SettingsRow(null, I18n.t("opt_hdr"), if (vm.showHdr)
+                I18n.t("u_1b7e393a")
+                else I18n.t("u_9949170e"), subtitleIsTip = true) {
         Switch(vm.showHdr, { vm.toggleShowHdr(it) })
     }
-    SettingsRow(LineIcons.Link, "每个文件的连接数", "下载视频时同时用几条连接分段下载：越多一般越快；网络差或经常失败时调小",
+    SettingsRow(LineIcons.Link, I18n.t("opt_connections"), I18n.t("u_f7e09d25"),
         subtitleIsTip = true) {
         Choice(listOf(1 to "1", 4 to "4", 8 to "8", 16 to "16"), vm.connections) { vm.chooseConnections(it) }
     }
-    SettingsRow(LineIcons.Subtitles, "同时下载字幕", "视频有中文或原语言字幕时一起下载，存在「字幕」文件夹里", subtitleIsTip = true) {
+    SettingsRow(LineIcons.Subtitles, I18n.t("opt_subs"), I18n.t("u_4e7d15c3"), subtitleIsTip = true) {
         Switch(vm.wantSubs, { vm.toggleSubs(it) })
     }
-    SettingsRow(LineIcons.Image, "同时保存封面", "把视频封面原图存到相册", subtitleIsTip = true) {
+    SettingsRow(LineIcons.Image, I18n.t("opt_cover"), I18n.t("opt_cover_desc"), subtitleIsTip = true) {
         Switch(vm.wantCover, { vm.toggleCover(it) })
     }
     if (vm.cloud.loggedIn) {
-        SettingsRow(LineIcons.CloudUp, "同时上传到谷歌云盘", "下载完成后自动上传。已经下好的视频，长按它选「上传到谷歌云盘」", subtitleIsTip = true) {
+        SettingsRow(LineIcons.CloudUp, I18n.t("opt_gdrive_upload"), I18n.t("u_21d8b5a6"), subtitleIsTip = true) {
             Switch(vm.cloud.uploadOnDownload, { vm.cloud.chooseUploadOnDownload(it) })
         }
     }
     // 这一行的小字前半是状态（开 / 关），后半是解释：关掉「显示功能说明」后只留状态
-    SettingsRow(LineIcons.Danmaku, "B站弹幕版", if (vm.wantDanmaku) "开" + (if (tips) "：把弹幕画进视频里，任何播放器都能看到弹幕；下载完要多等一会儿生成" else "")
-                else "关" + (if (tips) "：只下载原视频，不带弹幕" else ""), divider = vm.wantDanmaku) {
+    SettingsRow(LineIcons.Danmaku, I18n.t("opt_danmaku"), if (vm.wantDanmaku) I18n.t("u_b4217093") + (if (tips) I18n.t("u_8612bff4") else "")
+                else I18n.t("u_a3332f1c") + (if (tips) I18n.t("u_083ab9fc") else ""), divider = vm.wantDanmaku) {
         Switch(vm.wantDanmaku, { vm.toggleDanmaku(it) })
     }
     if (vm.wantDanmaku) {
-        SettingsRow(null, "弹幕流畅度", "只影响弹幕滚动有多顺滑，视频画面不变" +
-                if (vm.danmakuFps == 120) "。120 帧在高刷屏上更顺，文件更大、生成更久" else "", subtitleIsTip = true) {
+        SettingsRow(null, I18n.t("opt_danmaku_fps"), I18n.t("u_1c111af0") +
+                if (vm.danmakuFps == 120) I18n.t("u_869267ff") else "", subtitleIsTip = true) {
             FpsChoice(vm.danmakuFps) { vm.chooseDanmakuFps(it) }
         }
         // 能播放 120 帧和能编码 4K 120 帧是两回事：手机的 H.264 编码器在 4K 下一般只到 60 帧
         if (vm.danmakuFps == 120) {
-            SettingsRow(null, "4K 等高分辨率视频", if (vm.danmakuPreferFps) "手机编不了原分辨率的 120 帧时：保持 120 帧，弹幕版的分辨率降一档"
-                    else "手机编不了原分辨率的 120 帧时：保持分辨率，弹幕降为 60 帧", subtitleIsTip = true) {
-                Choice(listOf(false to "保持分辨率", true to "保持 120 帧"), vm.danmakuPreferFps) { vm.chooseDanmakuPreferFps(it) }
+            SettingsRow(null, I18n.t("opt_danmaku_4k"), if (vm.danmakuPreferFps) I18n.t("u_d15180e4")
+                    else I18n.t("u_ae9fa779"), subtitleIsTip = true) {
+                Choice(listOf(false to I18n.t("opt_keep_res"), true to I18n.t("opt_keep_120")), vm.danmakuPreferFps) { vm.chooseDanmakuPreferFps(it) }
             }
         }
-        SettingsRow(null, "弹幕版编码", if (vm.danmakuHevc) "手机的 H.264 编码器跑不了时改用 H.265（如 4K 120 帧）；很老的电视、电脑可能放不了 H.265"
-                else "只用 H.264，任何设备都能放", subtitleIsTip = true, divider = false) {
-            Choice(listOf(false to "兼容优先", true to "允许 H.265"), vm.danmakuHevc) { vm.chooseDanmakuHevc(it) }
+        SettingsRow(null, I18n.t("opt_danmaku_codec"), if (vm.danmakuHevc) I18n.t("u_d292cc5e")
+                else I18n.t("u_4ee867d5"), subtitleIsTip = true, divider = false) {
+            Choice(listOf(false to I18n.t("u_01497d95"), true to I18n.t("opt_allow_hevc")), vm.danmakuHevc) { vm.chooseDanmakuHevc(it) }
         }
     }
 }
@@ -749,23 +774,23 @@ private fun FontRows(vm: MainViewModel) {
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) vm.importFont(picking, uri)
     }
-    SettingsRow(null, "整体字号", "整个 App 的文字在系统字号的基础上再放大 / 缩小，改了马上生效") {
+    SettingsRow(null, I18n.t("set_font_scale"), I18n.t("u_38a0a496")) {
         Stepper(vm.fontScale) { vm.changeFontScale(it) }
     }
-    SettingsRow(null, "侧边栏字号", "在整体字号的基础上，再单独调侧边栏（分区、最近下载）") {
+    SettingsRow(null, I18n.t("set_side_font_scale"), I18n.t("u_8f409cbb")) {
         Stepper(vm.sideFontScale) { vm.changeSideFontScale(it) }
     }
-    for ((kind, title, desc) in listOf(Triple("latin", "英文字体", "界面里的英文和数字用它，中文仍用手机系统字体"),
-                                       Triple("serif", "标题字体", "首页问候语等标题的英文部分用它"))) {
+    for ((kind, title, desc) in listOf(Triple("latin", I18n.t("set_latin_font"), I18n.t("u_9d54d352")),
+                                       Triple("serif", I18n.t("set_serif_font"), I18n.t("u_999fc9f3")))) {
         val name = vm.fontNames[kind].orEmpty()
-        SettingsRow(null, title, (if (name.isEmpty()) "默认（自带的开源字体）" else name) +
-                (if (LocalShowTips.current) "\n点一下导入手机里的 .ttf / .otf 字体；$desc" else ""),
+        SettingsRow(null, title, (if (name.isEmpty()) I18n.t("set_font_default") else name) +
+                (if (LocalShowTips.current) I18n.t("u_f313da79", desc) else ""),
             divider = kind == "latin", onClick = {
                 picking = kind
                 pick.launch(arrayOf("font/ttf", "font/otf", "font/*", "application/x-font-ttf", "application/vnd.ms-opentype",
                     "application/octet-stream"))
             }) {
-            if (name.isNotEmpty()) TextButton(onClick = { vm.resetFont(kind) }) { Text("恢复默认", color = P.text2) }
+            if (name.isNotEmpty()) TextButton(onClick = { vm.resetFont(kind) }) { Text(I18n.t("action_reset_default"), color = P.text2) }
             else LIcon(LineIcons.ChevronRight, P.text3, 18.dp)
         }
     }
@@ -792,7 +817,7 @@ private fun Stepper(value: Int, onChange: (Int) -> Unit) {
 /** 两个选项的小胶囊：60 / 120 帧 */
 @Composable
 private fun FpsChoice(value: Int, onChange: (Int) -> Unit) =
-    Choice(listOf(60 to "60 帧", 120 to "120 帧"), value, onChange)
+    Choice(listOf(60 to I18n.t("u_6d0b2fc2"), 120 to I18n.t("u_eb2cfe1b")), value, onChange)
 
 /** 几个选项的小胶囊（[options]：值 to 显示的文字） */
 @Composable
@@ -812,15 +837,15 @@ private fun <T> Choice(options: List<Pair<T, String>>, value: T, onChange: (T) -
 @Composable
 private fun BackgroundRows(vm: MainViewModel) {
     val ctx = LocalContext.current
-    SettingsRow(LineIcons.Bell, "后台下载不限速", if (vm.bgUnrestricted) "已开启：锁屏后也全速下载" else "未开启：锁屏后可能被系统限速",
+    SettingsRow(LineIcons.Bell, I18n.t("bg_unrestricted"), if (vm.bgUnrestricted) I18n.t("bg_unrestricted_on") else I18n.t("bg_unrestricted_off"),
         subtitleColor = if (vm.bgUnrestricted) P.ok else P.warn, onClick = if (vm.bgUnrestricted) null else ({ requestUnrestricted(ctx, vm) })) {
-        if (!vm.bgUnrestricted) Text("去开启", color = P.accent, fontSize = 14.sp)
+        if (!vm.bgUnrestricted) Text(I18n.t("action_enable"), color = P.accent, fontSize = 14.sp)
     }
     val sites = vm.cookieSites
     val expired = sites.filter { it.expired }
-    SettingsRow(LineIcons.Globe, "网站登录信息", when {
-        sites.isEmpty() -> "未登录" + if (LocalShowTips.current) "：网站提示「需要登录」时，在这里登录" else ""
-        expired.isNotEmpty() -> "已登录 ${sites.joinToString("、") { it.name }}（${expired.joinToString("、") { it.name }} 已过期）"
+    SettingsRow(LineIcons.Globe, I18n.t("bg_site_login"), when {
+        sites.isEmpty() -> I18n.t("bg_site_not_logged") + if (LocalShowTips.current) I18n.t("u_010e5dd2") else ""
+        expired.isNotEmpty() -> "已登录 ${sites.joinToString("、") { it.name }}（${expired.joinToString("、I18n.t("u_f615b3d2")
         else -> "已登录：${sites.joinToString("、") { it.name }}"
     }, subtitleColor = if (sites.isNotEmpty() && expired.isEmpty()) P.ok else null, divider = false,
         onClick = { vm.showCookieManager = true }) {
@@ -847,7 +872,7 @@ private fun VideoCard(item: VideoItem, vm: MainViewModel) {
                     item.thumbnail.isNotEmpty() -> AsyncImage(item.thumbnail, null, contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize())
                     item.state == "parsing" -> Spark(30.dp, busy = true)
-                    item.state == "error" -> Text("解析失败", color = P.text3, fontSize = 12.sp)
+                    item.state == "error" -> Text(I18n.t("card_parse_failed"), color = P.text3, fontSize = 12.sp)
                     item.state == "list" -> LIcon(LineIcons.List, P.text3, 28.dp)
                     else -> Text(item.platform, color = P.text3, fontSize = 12.sp)
                 }
@@ -859,7 +884,7 @@ private fun VideoCard(item: VideoItem, vm: MainViewModel) {
                     color = if (item.state == "ok" || item.state == "list") P.text else P.text3)
                 Spacer(Modifier.height(5.dp))
                 when (item.state) {
-                    "parsing" -> Text("正在解析…", color = P.text3, fontSize = 13.sp)
+                    "parsing" -> Text(I18n.t("card_parsing"), color = P.text3, fontSize = 13.sp)
                     "error" -> Row {
                         LIcon(LineIcons.Alert, P.err, 15.dp, Modifier.padding(top = 2.dp))
                         Spacer(Modifier.width(5.dp))
@@ -876,7 +901,7 @@ private fun VideoCard(item: VideoItem, vm: MainViewModel) {
                     }
                     else -> Row(verticalAlignment = Alignment.CenterVertically) {
                         PlatformTag(item.platform)
-                        if (item.gallery.isNotEmpty()) { Spacer(Modifier.width(6.dp)); Tag("图文", P.tintInfo, P.info) }
+                        if (item.gallery.isNotEmpty()) { Spacer(Modifier.width(6.dp)); Tag(I18n.t("card_gallery"), P.tintInfo, P.info) }
                         Text("  " + listOf(item.uploader, item.gallery.ifEmpty { fmtDuration(item.duration) })
                                 .filter { it.isNotEmpty() }.joinToString(" · "),
                             color = P.text3, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -889,29 +914,29 @@ private fun VideoCard(item: VideoItem, vm: MainViewModel) {
             val hasChips = item.history.isNotEmpty() || item.subs.isNotEmpty() || item.collection != null || item.danmaku || canComments
             if (hasChips) FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (item.history.isNotEmpty()) Tag("✓ 已下载 " + item.history.joinToString("、") { it.quality }, P.tintOk, P.ok)
-                if (item.subs.isNotEmpty()) Tag("字幕 " + item.subs.joinToString("/"), P.tintInfo, P.info)
-                if (item.danmaku) Tag(if (vm.wantDanmaku) "弹幕版" else "有弹幕", P.tintAccent, P.accent) {
-                    vm.toast(if (vm.wantDanmaku) "将生成弹幕版（只保存弹幕版）。不想要可以在输入框的选项里关掉"
-                             else "这个视频有弹幕。在输入框的选项里打开「B站弹幕版」可以下载弹幕版")
+                if (item.history.isNotEmpty()) Tag(I18n.t("u_28001e3b") + item.history.joinToString("、") { it.quality }, P.tintOk, P.ok)
+                if (item.subs.isNotEmpty()) Tag(I18n.t("u_60bcebff") + item.subs.joinToString("/"), P.tintInfo, P.info)
+                if (item.danmaku) Tag(if (vm.wantDanmaku) I18n.t("composer_danmaku") else I18n.t("card_has_danmaku"), P.tintAccent, P.accent) {
+                    vm.toast(if (vm.wantDanmaku) I18n.t("u_b823fc0e")
+                             else I18n.t("u_61557c6c"))
                 }
                 if (canComments) Row(Modifier.clip(RoundedCornerShape(6.dp)).border(1.dp, P.borderStrong, RoundedCornerShape(6.dp))
                     .clickable { vm.openComments(item.url, item.title, item.commentCount) }.padding(horizontal = 7.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     LIcon(LineIcons.Chat, P.text2, 13.dp)
-                    Text(" 评论" + if (item.commentCount > 0) " " + fmtCount(item.commentCount) else "", fontSize = 12.sp, color = P.text2)
+                    Text(I18n.t("u_d0a9919f") + if (item.commentCount > 0) " " + fmtCount(item.commentCount) else "", fontSize = 12.sp, color = P.text2)
                 }
                 item.collection?.let { c ->
                     val pos = when {
                         c.count < 0 -> ""
                         c.current >= 0 -> " ${c.current + 1}/${c.count}"
-                        else -> " ${c.count} 个"
+                        else -> I18n.t("u_320e7e20", c.count)
                     }
                     Row(Modifier.clip(RoundedCornerShape(6.dp)).border(1.dp, P.borderStrong, RoundedCornerShape(6.dp))
                         .clickable { vm.openCollection(item) }.padding(horizontal = 7.dp, vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         LIcon(LineIcons.List, P.text2, 13.dp)
-                        Text(" ${c.kind}$pos · 选集", fontSize = 12.sp, color = P.text2)
+                        Text(I18n.t("u_b41d1662", c.kind, pos), fontSize = 12.sp, color = P.text2)
                     }
                 }
             }
@@ -924,7 +949,7 @@ private fun VideoCard(item: VideoItem, vm: MainViewModel) {
             if (hint.isNotEmpty()) Text(hint, color = P.warn, fontSize = 12.sp, lineHeight = 17.sp,
                 modifier = Modifier.padding(top = 6.dp))
             if (item.locked.isNotEmpty()) Text(
-                "🔒 ${item.locked}：" + if (vm.bili?.loggedIn == true) "需要大会员账号" else "点这里登录 B站 解锁",
+                "🔒 ${item.locked}：" + if (vm.bili?.loggedIn == true) I18n.t("card_vip_needed") else I18n.t("card_bili_login_unlock"),
                 color = P.text3, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp)
                     .then(if (vm.bili?.loggedIn == true) Modifier else Modifier.clickable {
                         login.launch(Intent(ctx, BiliLoginActivity::class.java))
@@ -935,23 +960,23 @@ private fun VideoCard(item: VideoItem, vm: MainViewModel) {
                     RoundIcon(LineIcons.Image, { vm.coverItem = item }, size = 38.dp, iconSize = 19.dp)
                 RoundIcon(LineIcons.X, { vm.remove(item) }, size = 38.dp, iconSize = 19.dp)
                 Spacer(Modifier.weight(1f))
-                PrimaryButton("下载", icon = LineIcons.Download) { vm.download(item) }
+                PrimaryButton(I18n.t("set_cat_download"), icon = LineIcons.Download) { vm.download(item) }
             }
         } else if (item.state == "list") {
             Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 RoundIcon(LineIcons.X, { vm.remove(item) }, size = 38.dp, iconSize = 19.dp)
                 Spacer(Modifier.weight(1f))
-                PrimaryButton("选择视频", icon = LineIcons.List) { vm.openList(item) }
+                PrimaryButton(I18n.t("card_select_videos"), icon = LineIcons.List) { vm.openList(item) }
             }
         } else {
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { vm.remove(item) }) { Text("移除", color = P.text3) }
-                if (item.state == "error") OutlineButton("重试", icon = LineIcons.Refresh) { vm.parse(item) }
+                TextButton(onClick = { vm.remove(item) }) { Text(I18n.t("action_remove"), color = P.text3) }
+                if (item.state == "error") OutlineButton(I18n.t("action_retry"), icon = LineIcons.Refresh) { vm.parse(item) }
                 // 报错像是解析内核过期了，而且查到有新内核：更新 → 重启 → 自动重新解析
                 if (item.state == "error" && item.outdated && vm.coreNew.isNotEmpty()) {
                     Spacer(Modifier.width(8.dp))
-                    PrimaryButton(if (vm.coreBusy) "正在更新…" else "更新内核后重试", icon = LineIcons.Refresh, enabled = !vm.coreBusy) {
+                    PrimaryButton(if (vm.coreBusy) I18n.t("card_updating") else I18n.t("card_update_retry"), icon = LineIcons.Refresh, enabled = !vm.coreBusy) {
                         vm.updateCoreAndRetry { restartApp(ctx) }
                     }
                 }
@@ -988,16 +1013,16 @@ private fun QualitySelector(item: VideoItem) {
 
 @Composable
 private fun taskStatus(task: DownloadTask): Pair<String, Color> = when (task.status) {
-    "queued" -> "等待中" to P.text3
+    "queued" -> I18n.t("status_queued") to P.text3
     "running" -> ("${(task.progress * 100).toInt()}%" + if (task.stage.isNotEmpty()) " · ${task.stage}" else "") to P.brand
-    "merging" -> "合并音视频…" to P.info
-    "converting" -> "转换为 MP4…" to P.info
-    "burning" -> ("生成弹幕版 ${(task.progress * 100).toInt()}%" + if (task.stage.isNotEmpty()) " · ${task.stage}" else "") to P.accent
-    "saving" -> "保存到下载文件夹…" to P.info
-    "finishing" -> "正在收尾…" to P.info
-    "done" -> (if (task.note.isNotEmpty()) "已完成 · ${task.note}" else "已完成") to (if (task.note.isNotEmpty()) P.warn else P.ok)
-    "cancelled" -> "已取消" to P.text3
-    else -> "失败：${task.error}" to P.err
+    "merging" -> I18n.t("status_merging") to P.info
+    "converting" -> I18n.t("status_converting") to P.info
+    "burning" -> (I18n.t("status_burning", (task.progress * 100).toInt()) + if (task.stage.isNotEmpty()) " · ${task.stage}" else "") to P.accent
+    "saving" -> I18n.t("status_saving") to P.info
+    "finishing" -> I18n.t("status_finishing") to P.info
+    "done" -> (if (task.note.isNotEmpty()) I18n.t("u_45dae34d", task.note) else I18n.t("status_done")) to (if (task.note.isNotEmpty()) P.warn else P.ok)
+    "cancelled" -> I18n.t("status_cancelled") to P.text3
+    else -> I18n.t("status_failed", task.error) to P.err
 }
 
 @Composable
@@ -1025,7 +1050,7 @@ private fun TaskLine(task: DownloadTask, vm: MainViewModel) {
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             val (status, color) = taskStatus(task)
-            Text(task.tag + if (task.burn) " 弹幕版" else "", fontSize = 13.sp, color = P.text2)
+            Text(task.tag + if (task.burn) I18n.t("u_814b465e") else "", fontSize = 13.sp, color = P.text2)
             Spacer(Modifier.width(8.dp))
             Text(status, fontSize = 13.sp, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false))
@@ -1118,8 +1143,8 @@ private fun TaskCard(task: DownloadTask, vm: MainViewModel) {
                 Spacer(Modifier.height(4.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     PlatformTag(task.item.platform)
-                    val extras = listOfNotNull(if (task.burn) "弹幕版" else null,
-                        if (task.subCount > 0) "+${task.subCount} 个字幕" else null, if (task.coverSaved) "+封面" else null)
+                    val extras = listOfNotNull(if (task.burn) I18n.t("composer_danmaku") else null,
+                        if (task.subCount > 0) I18n.t("u_d8a90090", task.subCount) else null, if (task.coverSaved) I18n.t("u_4a6be776") else null)
                     Text("  ${task.tag}" + extras.joinToString("") { "  $it" }, color = P.text3, fontSize = 12.sp, maxLines = 1,
                         overflow = TextOverflow.Ellipsis)
                 }
@@ -1132,30 +1157,30 @@ private fun TaskCard(task: DownloadTask, vm: MainViewModel) {
         Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 // 图文存在相册（「图片/链接解析下载器」），视频在「下载/链接解析下载器」
-                val where = if (task.item.options.getOrNull(task.optIndex)?.kind == "gallery") "相册「${Storage.FOLDER}」"
-                            else "「下载/${Storage.FOLDER}」"
-                Text(status + if (task.status == "done" && task.note.isEmpty()) " · 已保存到$where" else "",
+                val where = if (task.item.options.getOrNull(task.optIndex)?.kind == "gallery") I18n.t("u_43d097da", Storage.FOLDER)
+                            else I18n.t("u_c9bf9b97", Storage.FOLDER)
+                Text(status + if (task.status == "done" && task.note.isEmpty()) I18n.t("u_061a1b20", where) else "",
                     color = color, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 val detail = taskDetail(task)
                 if (detail.isNotEmpty() && task.status != "done") Text(detail, color = P.text3, fontSize = 12.sp)
                 val cloud = vm.cloud.status("task:${task.id}")
-                    ?: if (task.cloud && task.active) "下完后上传云盘" to P.text3 else null
+                    ?: if (task.cloud && task.active) I18n.t("status_upload_after") to P.text3 else null
                 cloud?.let { (t, col) -> Text(t, color = col, fontSize = 12.sp) }
-                if (task.diag.isNotEmpty() && !task.active) Text("弹幕版详情", color = P.accent, fontSize = 12.sp,
+                if (task.diag.isNotEmpty() && !task.active) Text(I18n.t("status_danmaku_details"), color = P.accent, fontSize = 12.sp,
                     modifier = Modifier.padding(top = 2.dp).clickable {
                         vm.diagText = (if (task.note.isNotEmpty()) task.note + "\n\n" else "") + task.diag
                     })
             }
             when {
-                task.cancellable -> OutlineButton("取消") { vm.cancel(task) }
+                task.cancellable -> OutlineButton(I18n.t("action_cancel")) { vm.cancel(task) }
                 task.active -> {}
                 task.status == "done" -> {
-                    TextButton(onClick = { vm.removeTask(task) }) { Text("移除", color = P.text3) }
-                    PrimaryButton("打开", icon = LineIcons.PlayCircle) { task.savedUri?.let { openUri(ctx, it, task.mime, vm) } }
+                    TextButton(onClick = { vm.removeTask(task) }) { Text(I18n.t("action_remove"), color = P.text3) }
+                    PrimaryButton(I18n.t("action_open"), icon = LineIcons.PlayCircle) { task.savedUri?.let { openUri(ctx, it, task.mime, vm) } }
                 }
                 else -> {
-                    TextButton(onClick = { vm.removeTask(task) }) { Text("移除", color = P.text3) }
-                    OutlineButton("重试", icon = LineIcons.Refresh) { vm.retry(task) }
+                    TextButton(onClick = { vm.removeTask(task) }) { Text(I18n.t("action_remove"), color = P.text3) }
+                    OutlineButton(I18n.t("action_retry"), icon = LineIcons.Refresh) { vm.retry(task) }
                 }
             }
         }
@@ -1205,38 +1230,38 @@ private fun HistoryScreen(vm: MainViewModel, back: () -> Unit, goHome: () -> Uni
                 items(vm.sections.filter { it.kind == group }, key = { "f${it.id}" }) { s ->
                     FilterChipRow(LineIcons.named(s.icon), "${s.name} ${s.count}", vm.historySection == s.id) { vm.showSection(s.id) }
                 }
-                item { FilterChipRow(LineIcons.FolderPlus, "新建分区", false) { vm.sectionEditor = SectionEdit(null, null, group) } }
+                item { FilterChipRow(LineIcons.FolderPlus, I18n.t("history_new_section"), false) { vm.sectionEditor = SectionEdit(null, null, group) } }
             }
         }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 20.dp)) {
             item {
                 Text(when {
-                    section?.kind == "video" -> "这个分区有 ${section.count} 个下载好的视频" + if (section.builtin) "（${section.name} 的视频下载后自动放进来）" else ""
-                    section != null -> "这个分区有 ${section.count} 个网盘分享，点一下重新解析" + if (section.builtin) "（解析过的${section.name}分享自动放进来）" else ""
-                    downloads -> "共 ${vm.history.size} 个下载好的视频"
-                    else -> "共 ${vm.parses.size} 条${mapOf("video" to "视频", "pan" to "网盘分享")[kind] ?: ""}解析记录，点一下重新解析"
+                    section?.kind == "video" -> I18n.t("u_58f1a6a8", section.count) + if (section.builtin) I18n.t("u_997fe6f0", section.name) else ""
+                    section != null -> I18n.t("u_e1b8a221", section.count) + if (section.builtin) I18n.t("u_cc4f01d3", section.name) else ""
+                    downloads -> I18n.t("u_6d44b688", vm.history.size)
+                    else -> "共 ${vm.parses.size} 条${mapOf("video" to "视频", "pan" to "网盘分享")[kind] ?: "I18n.t("u_04294fd9")
                 }, fontSize = 12.sp, color = P.text3, modifier = Modifier.padding(start = 22.dp, top = 4.dp, bottom = 4.dp))
             }
             if (downloads) {
                 if (vm.history.isEmpty()) item {
-                    EmptyState(if (vm.historySearch.isNotEmpty()) "没有找到记录" else if (section != null) "这个分区还没有视频" else "还没有下载好的视频",
-                        if (vm.historySearch.isNotEmpty()) "换个关键词试试" else if (section != null) "长按任意视频，选「移至分区」就能放进来"
-                        else "视频下载完成后会记录在这里，方便再次打开")
+                    EmptyState(if (vm.historySearch.isNotEmpty()) I18n.t("history_empty_search") else if (section != null) I18n.t("history_empty_section") else I18n.t("history_empty_dl"),
+                        if (vm.historySearch.isNotEmpty()) I18n.t("history_empty_search_sub") else if (section != null) I18n.t("history_empty_section_sub")
+                        else I18n.t("history_empty_dl_sub"))
                 }
                 items(vm.history, key = { "h${it.id}" }) { h -> HistoryRow(h, vm, goHome) }
             } else {
                 if (vm.parses.isEmpty()) item {
-                    EmptyState(if (vm.historySearch.isNotEmpty()) "没有找到记录" else "还没有解析记录",
-                        if (vm.historySearch.isNotEmpty()) "换个关键词试试" else "解析过的视频和网盘分享会记录在这里，点一下就能重新解析")
+                    EmptyState(if (vm.historySearch.isNotEmpty()) I18n.t("history_empty_search") else I18n.t("history_empty_parse"),
+                        if (vm.historySearch.isNotEmpty()) I18n.t("history_empty_search_sub") else I18n.t("history_empty_parse_sub"))
                 }
                 items(vm.parses, key = { "q${it.id}" }) { r -> ParseRow(r, vm, goHome) }
             }
         }
     }
     if (confirmClear) VdAlert(
-        title = if (downloads) "清空视频下载记录？" else "清空${mapOf("video" to "视频的", "pan" to "网盘分享的")[kind] ?: "全部"}解析记录？",
-        text = if (downloads) "只删除记录，不会删除已经下载的视频文件。" else "网盘分区里保存的分享链接也会一起清空。",
-        confirm = "清空", danger = true, onConfirm = { confirmClear = false; vm.clearHistory() }, onDismiss = { confirmClear = false })
+        title = if (downloads) I18n.t("history_clear_dl_title") else "清空${mapOf("video" to "视频的", "pan" to "网盘分享的")[kind] ?: "全部I18n.t("u_84014ac6"),
+        text = if (downloads) I18n.t("history_clear_dl_msg") else I18n.t("history_clear_parse_msg"),
+        confirm = I18n.t("action_clear"), danger = true, onConfirm = { confirmClear = false; vm.clearHistory() }, onDismiss = { confirmClear = false })
 }
 
 /** 一条解析记录：点一下重新解析，长按出菜单（重命名、移至分区……） */
@@ -1251,7 +1276,7 @@ private fun ParseRow(r: ParseRecord, vm: MainViewModel, goHome: () -> Unit) {
             Spacer(Modifier.height(5.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 PlatformTag(r.platform)
-                Text("  " + listOf(if (r.kind == "pan") "网盘分享" else "", r.info, fmtAgo(r.ts)).filter { it.isNotEmpty() }.joinToString(" · "),
+                Text("  " + listOf(if (r.kind == "pan") I18n.t("u_3479c68e") else "", r.info, fmtAgo(r.ts)).filter { it.isNotEmpty() }.joinToString(" · "),
                     fontSize = 12.sp, color = P.text3, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
@@ -1267,17 +1292,17 @@ private fun ParseRow(r: ParseRecord, vm: MainViewModel, goHome: () -> Unit) {
 private fun ParseMenu(r: ParseRecord, vm: MainViewModel, expanded: Boolean, onDismiss: () -> Unit, goHome: () -> Unit) {
     val ctx = LocalContext.current
     DropdownMenu(expanded, onDismiss, containerColor = P.surface, shape = RoundedCornerShape(14.dp)) {
-        MenuItem(LineIcons.Refresh, "重新解析") { onDismiss(); vm.reparse(r.url); goHome() }
-        if (r.kind != "pan" && commentSupported(r.url)) MenuItem(LineIcons.Chat, "抓取评论") { onDismiss(); vm.openComments(r.url, r.title) }
-        MenuItem(LineIcons.Edit, "重命名") { onDismiss(); vm.renamingParse = r }
-        if (r.kind == "pan") MenuItem(LineIcons.FolderMove, "移至分区") { onDismiss(); vm.movingParse = r }
-        MenuItem(LineIcons.Copy, "复制链接") {
+        MenuItem(LineIcons.Refresh, I18n.t("action_reparse")) { onDismiss(); vm.reparse(r.url); goHome() }
+        if (r.kind != "pan" && commentSupported(r.url)) MenuItem(LineIcons.Chat, I18n.t("card_fetch_comments")) { onDismiss(); vm.openComments(r.url, r.title) }
+        MenuItem(LineIcons.Edit, I18n.t("action_rename")) { onDismiss(); vm.renamingParse = r }
+        if (r.kind == "pan") MenuItem(LineIcons.FolderMove, I18n.t("action_move_section")) { onDismiss(); vm.movingParse = r }
+        MenuItem(LineIcons.Copy, I18n.t("action_copy_link")) {
             onDismiss()
             (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
                 .setPrimaryClip(android.content.ClipData.newPlainText("link", r.url))
-            vm.toast("已复制链接")
+            vm.toast(I18n.t("toast_link_copied"))
         }
-        MenuItem(LineIcons.Trash, "删除记录", P.err) { onDismiss(); vm.deleteParse(r) }
+        MenuItem(LineIcons.Trash, I18n.t("card_delete_record"), P.err) { onDismiss(); vm.deleteParse(r) }
     }
 }
 
@@ -1308,7 +1333,7 @@ private fun HistoryRow(h: HistoryRecord, vm: MainViewModel, goHome: () -> Unit) 
                 PlatformTag(h.platform)
                 val cloudText = vm.cloud.status("rec:${h.id}")?.first
                 Text("  " + listOf(h.quality, fmtSize(h.size), fmtAgo(h.ts)).filter { it.isNotEmpty() }.joinToString(" · ") +
-                    (if (!h.exists) " · 文件已删除" else "") + (cloudText?.let { " · $it" } ?: ""),
+                    (if (!h.exists) I18n.t("u_b29fff8d") else "") + (cloudText?.let { " · $it" } ?: ""),
                     fontSize = 12.sp, color = P.text3, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
@@ -1337,39 +1362,39 @@ private fun SearchScreen(vm: MainViewModel, back: () -> Unit, onSection: (Long) 
         Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 14.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             RoundIcon(LineIcons.ArrowLeft, back, size = 44.dp, iconSize = 22.dp, tint = P.text)
             Spacer(Modifier.width(4.dp))
-            SearchField(vm.searchQuery, { vm.search(it) }, "搜索解析记录、下载好的视频和分区", Modifier.weight(1f), focus)
+            SearchField(vm.searchQuery, { vm.search(it) }, I18n.t("search_hint"), Modifier.weight(1f), focus)
         }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 20.dp)) {
             if (secs.isNotEmpty()) {
-                item { SearchHeader("分区") }
+                item { SearchHeader(I18n.t("search_sections")) }
                 items(secs, key = { "ss${it.id}" }) { s ->
-                    SearchItem(LineIcons.named(s.icon), s.name, if (s.kind == "pan") "${s.count} 个网盘分享" else "${s.count} 个视频",
+                    SearchItem(LineIcons.named(s.icon), s.name, if (s.kind == "pan") I18n.t("search_count_shares", s.count) else I18n.t("search_count_videos", s.count),
                         onClick = { onSection(s.id) })
                 }
             }
-            if (vm.searchParses.isNotEmpty()) item { SearchHeader(if (q.isEmpty()) "最近解析" else "解析记录") }
+            if (vm.searchParses.isNotEmpty()) item { SearchHeader(if (q.isEmpty()) I18n.t("search_recent_parses") else I18n.t("search_parse_records")) }
             items(vm.searchParses, key = { "sp${it.id}" }) { r ->
                 var menu by remember { mutableStateOf(false) }
                 val sec = vm.sections.firstOrNull { it.id == r.sectionId }
                 Box {
                     SearchItem(if (sec != null) LineIcons.named(sec.icon) else if (r.kind == "pan") LineIcons.Folder else LineIcons.Film, r.title,
-                        listOf(if (r.kind == "pan") "网盘分享" else r.platform, r.info, fmtAgo(r.ts), "点击重新解析")
+                        listOf(if (r.kind == "pan") I18n.t("u_3479c68e") else r.platform, r.info, fmtAgo(r.ts), I18n.t("history_tap_reparse"))
                             .filter { it.isNotEmpty() }.joinToString(" · "),
                         onClick = { vm.reparse(r.url); goHome() }, onLongClick = { menu = true })
                     ParseMenu(r, vm, menu, { menu = false }, goHome)
                 }
             }
             if (vm.searchParses.isEmpty() && vm.searchResults.isEmpty()) item {
-                EmptyState(if (q.isEmpty()) "还没有解析记录" else "没有找到相关的记录",
-                    if (q.isEmpty()) "解析过的视频和网盘分享会出现在这里" else "换个关键词试试")
+                EmptyState(if (q.isEmpty()) I18n.t("history_empty_parse") else I18n.t("u_f990692a"),
+                    if (q.isEmpty()) I18n.t("u_5a97e08e") else I18n.t("history_empty_search_sub"))
             }
-            if (vm.searchResults.isNotEmpty()) item { SearchHeader("已下载的视频") }
+            if (vm.searchResults.isNotEmpty()) item { SearchHeader(I18n.t("history_downloaded_videos")) }
             items(vm.searchResults, key = { "sr${it.id}" }) { h ->
                 var menu by remember { mutableStateOf(false) }
                 val sec = vm.sections.firstOrNull { it.id == h.sectionId }
                 Box {
                     SearchItem(if (sec != null) LineIcons.named(sec.icon) else LineIcons.Film, h.title,
-                        listOf(h.quality, sec?.name ?: h.platform, fmtAgo(h.ts), if (h.exists) "" else "文件已删除")
+                        listOf(h.quality, sec?.name ?: h.platform, fmtAgo(h.ts), if (h.exists) "" else I18n.t("history_file_deleted"))
                             .filter { it.isNotEmpty() }.joinToString(" · "),
                         onClick = { openRecord(ctx, h, vm) }, onLongClick = { menu = true })
                     RecordMenu(h, vm, menu, { menu = false }, goHome)
@@ -1407,24 +1432,24 @@ private fun SearchItem(icon: androidx.compose.ui.graphics.vector.ImageVector, ti
 private fun RenameDialog(h: HistoryRecord, vm: MainViewModel) {
     var name by remember(h.id) { mutableStateOf(h.title) }
     AlertDialog(onDismissRequest = { vm.renaming = null }, containerColor = P.surface, shape = RoundedCornerShape(22.dp),
-        title = { Text("重命名", color = P.text, fontSize = 18.sp) },
+        title = { Text(I18n.t("action_rename"), color = P.text, fontSize = 18.sp) },
         text = {
             Column {
-                Text("只改 App 里显示的名字，不会改动手机里的视频文件。留空 = 恢复成视频原标题。", fontSize = 13.sp, color = P.text3,
+                Text(I18n.t("u_0b909fe6"), fontSize = 13.sp, color = P.text3,
                     lineHeight = 19.sp)
                 Spacer(Modifier.height(12.dp))
                 OutlinedTextField(name, { name = it }, singleLine = true, shape = RoundedCornerShape(12.dp),
                     placeholder = { Text(h.origTitle, maxLines = 1) })
             }
         },
-        confirmButton = { TextButton(onClick = { vm.renameRecord(h, name); vm.renaming = null }) { Text("保存", color = P.accent) } },
-        dismissButton = { TextButton(onClick = { vm.renaming = null }) { Text("取消", color = P.text2) } })
+        confirmButton = { TextButton(onClick = { vm.renameRecord(h, name); vm.renaming = null }) { Text(I18n.t("action_save"), color = P.accent) } },
+        dismissButton = { TextButton(onClick = { vm.renaming = null }) { Text(I18n.t("action_cancel"), color = P.text2) } })
 }
 
 @Composable
 private fun MoveDialog(h: HistoryRecord, vm: MainViewModel) {
     AlertDialog(onDismissRequest = { vm.moving = null }, containerColor = P.surface, shape = RoundedCornerShape(22.dp),
-        title = { Text("移至分区", color = P.text, fontSize = 18.sp) },
+        title = { Text(I18n.t("action_move_section"), color = P.text, fontSize = 18.sp) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(h.title, fontSize = 13.sp, color = P.text3, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -1437,7 +1462,7 @@ private fun MoveDialog(h: HistoryRecord, vm: MainViewModel) {
                         LIcon(LineIcons.named(s.icon), P.text2, 21.dp)
                         Spacer(Modifier.width(14.dp))
                         Text(s.name, fontSize = 16.sp, color = P.text, modifier = Modifier.weight(1f))
-                        if (here) Text("当前", fontSize = 13.sp, color = P.text3)
+                        if (here) Text(I18n.t("dlg_current"), fontSize = 13.sp, color = P.text3)
                     }
                 }
                 Box(Modifier.padding(vertical = 6.dp).fillMaxWidth().height(1.dp).background(P.border))
@@ -1446,41 +1471,41 @@ private fun MoveDialog(h: HistoryRecord, vm: MainViewModel) {
                     .padding(horizontal = 10.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
                     LIcon(LineIcons.FolderPlus, P.text2, 21.dp)
                     Spacer(Modifier.width(14.dp))
-                    Text("新建分区…", fontSize = 16.sp, color = P.text)
+                    Text(I18n.t("dlg_new_section_ellipsis"), fontSize = 16.sp, color = P.text)
                 }
                 if (h.sectionId >= 0) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                     .clickable { vm.moveRecord(h, -1); vm.moving = null }
                     .padding(horizontal = 10.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
                     LIcon(LineIcons.X, P.text2, 21.dp)
                     Spacer(Modifier.width(14.dp))
-                    Text("移出分区", fontSize = 16.sp, color = P.text)
+                    Text(I18n.t("dlg_remove_from_section"), fontSize = 16.sp, color = P.text)
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { vm.moving = null }) { Text("取消", color = P.text2) } })
+        confirmButton = { TextButton(onClick = { vm.moving = null }) { Text(I18n.t("action_cancel"), color = P.text2) } })
 }
 
 @Composable
 private fun ParseRenameDialog(r: ParseRecord, vm: MainViewModel) {
     var name by remember(r.id) { mutableStateOf(r.title) }
     AlertDialog(onDismissRequest = { vm.renamingParse = null }, containerColor = P.surface, shape = RoundedCornerShape(22.dp),
-        title = { Text("重命名", color = P.text, fontSize = 18.sp) },
+        title = { Text(I18n.t("action_rename"), color = P.text, fontSize = 18.sp) },
         text = {
             Column {
-                Text("只改 App 里显示的名字。留空 = 恢复成原来的标题。", fontSize = 13.sp, color = P.text3, lineHeight = 19.sp)
+                Text(I18n.t("u_f4cf7bec"), fontSize = 13.sp, color = P.text3, lineHeight = 19.sp)
                 Spacer(Modifier.height(12.dp))
                 OutlinedTextField(name, { name = it }, singleLine = true, shape = RoundedCornerShape(12.dp),
                     placeholder = { Text(r.origTitle, maxLines = 1) })
             }
         },
-        confirmButton = { TextButton(onClick = { vm.renameParse(r, name); vm.renamingParse = null }) { Text("保存", color = P.accent) } },
-        dismissButton = { TextButton(onClick = { vm.renamingParse = null }) { Text("取消", color = P.text2) } })
+        confirmButton = { TextButton(onClick = { vm.renameParse(r, name); vm.renamingParse = null }) { Text(I18n.t("action_save"), color = P.accent) } },
+        dismissButton = { TextButton(onClick = { vm.renamingParse = null }) { Text(I18n.t("action_cancel"), color = P.text2) } })
 }
 
 @Composable
 private fun ParseMoveDialog(r: ParseRecord, vm: MainViewModel) {
     AlertDialog(onDismissRequest = { vm.movingParse = null }, containerColor = P.surface, shape = RoundedCornerShape(22.dp),
-        title = { Text("移至分区", color = P.text, fontSize = 18.sp) },
+        title = { Text(I18n.t("action_move_section"), color = P.text, fontSize = 18.sp) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(r.title, fontSize = 13.sp, color = P.text3, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -1493,7 +1518,7 @@ private fun ParseMoveDialog(r: ParseRecord, vm: MainViewModel) {
                         LIcon(LineIcons.named(s.icon), P.text2, 21.dp)
                         Spacer(Modifier.width(14.dp))
                         Text(s.name, fontSize = 16.sp, color = P.text, modifier = Modifier.weight(1f))
-                        if (here) Text("当前", fontSize = 13.sp, color = P.text3)
+                        if (here) Text(I18n.t("dlg_current"), fontSize = 13.sp, color = P.text3)
                     }
                 }
                 Box(Modifier.padding(vertical = 6.dp).fillMaxWidth().height(1.dp).background(P.border))
@@ -1502,18 +1527,18 @@ private fun ParseMoveDialog(r: ParseRecord, vm: MainViewModel) {
                     .padding(horizontal = 10.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
                     LIcon(LineIcons.FolderPlus, P.text2, 21.dp)
                     Spacer(Modifier.width(14.dp))
-                    Text("新建分区…", fontSize = 16.sp, color = P.text)
+                    Text(I18n.t("dlg_new_section_ellipsis"), fontSize = 16.sp, color = P.text)
                 }
                 if (r.sectionId >= 0) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                     .clickable { vm.moveParse(r, -1); vm.movingParse = null }
                     .padding(horizontal = 10.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
                     LIcon(LineIcons.X, P.text2, 21.dp)
                     Spacer(Modifier.width(14.dp))
-                    Text("移出分区", fontSize = 16.sp, color = P.text)
+                    Text(I18n.t("dlg_remove_from_section"), fontSize = 16.sp, color = P.text)
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { vm.movingParse = null }) { Text("取消", color = P.text2) } })
+        confirmButton = { TextButton(onClick = { vm.movingParse = null }) { Text(I18n.t("action_cancel"), color = P.text2) } })
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -1526,7 +1551,7 @@ private fun SectionDialog(edit: SectionEdit, vm: MainViewModel) {
     AlertDialog(onDismissRequest = { vm.sectionEditor = null }, containerColor = P.surface, shape = RoundedCornerShape(22.dp),
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(if (s == null) (if (edit.kind == "pan") "新建网盘分区" else "新建视频分区") else if (s.builtin) "重命名分区" else "编辑分区",
+                Text(if (s == null) (if (edit.kind == "pan") I18n.t("dlg_new_pan_section") else I18n.t("dlg_new_video_section")) else if (s.builtin) I18n.t("dlg_rename_section") else I18n.t("dlg_edit_section"),
                     color = P.text, fontSize = 18.sp, maxLines = 1, softWrap = false)
                 // 新建时：标题右边「已移除 N」，点开把从侧边栏移除过的分区放回来
                 val hidden = if (s == null) vm.sections.filter { it.kind == edit.kind && it.hidden } else emptyList()
@@ -1534,9 +1559,9 @@ private fun SectionDialog(edit: SectionEdit, vm: MainViewModel) {
                     var restore by remember { mutableStateOf(false) }
                     Spacer(Modifier.weight(1f))
                     Box {
-                        TextButton(onClick = { restore = true }) { Text("已移除 ${hidden.size}", fontSize = 14.sp, color = P.text3) }
+                        TextButton(onClick = { restore = true }) { Text(I18n.t("u_be36f11d", hidden.size), fontSize = 14.sp, color = P.text3) }
                         DropdownMenu(restore, { restore = false }, containerColor = P.surface, shape = RoundedCornerShape(14.dp)) {
-                            Text("点一下放回侧边栏", fontSize = 12.sp, color = P.text3,
+                            Text(I18n.t("u_cbe7ad68"), fontSize = 12.sp, color = P.text3,
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
                             hidden.forEach { h -> MenuItem(LineIcons.named(h.icon), h.name) { restore = false; vm.hideSection(h, false) } }
                         }
@@ -1547,18 +1572,18 @@ private fun SectionDialog(edit: SectionEdit, vm: MainViewModel) {
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 OutlinedTextField(name, { name = it.take(20) }, singleLine = true, shape = RoundedCornerShape(12.dp),
-                    placeholder = { Text("例如：收藏、学习、音乐、动漫") })
+                    placeholder = { Text(I18n.t("u_567db256")) })
                 if (s?.builtin == true) {
                     Spacer(Modifier.height(10.dp))
-                    Text(if (s.kind == "pan") "解析过的${s.name}分享会自动放进这个分区。" else "${s.name} 的视频下载后会自动放进这个分区。",
+                    Text(if (s.kind == "pan") I18n.t("u_f811ad19", s.name) else I18n.t("u_33a157c3", s.name),
                         fontSize = 13.sp, color = P.text3)
                     TextButton(onClick = { vm.hideSection(s); vm.sectionEditor = null; if (vm.historySection == s.id) vm.showSection(-1) },
                         modifier = Modifier.padding(top = 6.dp)) {
-                        Text("从侧边栏移除（不用这个平台时）", color = P.err)
+                        Text(I18n.t("u_20e565e9"), color = P.err)
                     }
                 } else {
                     Spacer(Modifier.height(14.dp))
-                    Text("图标", fontSize = 13.sp, color = P.text3)
+                    Text(I18n.t("dlg_section_icon"), fontSize = 13.sp, color = P.text3)
                     Spacer(Modifier.height(8.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         LineIcons.sectionIcons.forEach { k ->
@@ -1571,7 +1596,7 @@ private fun SectionDialog(edit: SectionEdit, vm: MainViewModel) {
                     }
                 }
                 if (s != null && !s.builtin) TextButton(onClick = { confirmDelete = true }, modifier = Modifier.padding(top = 6.dp)) {
-                    Text("删除这个分区", color = P.err)
+                    Text(I18n.t("dlg_delete_section"), color = P.err)
                 }
             }
         },
@@ -1579,10 +1604,10 @@ private fun SectionDialog(edit: SectionEdit, vm: MainViewModel) {
             TextButton(enabled = name.isNotBlank(), onClick = {
                 if (s == null) vm.createSection(name, icon, edit.moveIn, edit.kind, edit.moveParse) else vm.updateSection(s, name, icon)
                 vm.sectionEditor = null
-            }) { Text(if (s == null) "创建" else "保存", color = if (name.isNotBlank()) P.accent else P.text4) }
+            }) { Text(if (s == null) I18n.t("action_create") else I18n.t("action_save"), color = if (name.isNotBlank()) P.accent else P.text4) }
         },
-        dismissButton = { TextButton(onClick = { vm.sectionEditor = null }) { Text("取消", color = P.text2) } })
-    if (confirmDelete && s != null) VdAlert("删除分区「${s.name}」？", "里面的记录不会被删除，会回到所属平台的分区。", "删除", danger = true,
+        dismissButton = { TextButton(onClick = { vm.sectionEditor = null }) { Text(I18n.t("action_cancel"), color = P.text2) } })
+    if (confirmDelete && s != null) VdAlert(I18n.t("u_f676cff8", s.name), I18n.t("u_16be501a"), I18n.t("action_delete"), danger = true,
         onConfirm = { confirmDelete = false; vm.deleteSection(s); vm.sectionEditor = null; vm.showSection(-1) },
         onDismiss = { confirmDelete = false })
 }
@@ -1663,8 +1688,8 @@ private fun SettingsScreen(vm: MainViewModel, chooseAvatar: () -> Unit, back: ()
                     }
                 }
             }
-            Text("这个软件的代码几乎全部由 Claude 编写。图标「星芒落点」和界面风格是向 Claude 应用致敬的原创设计，" +
-                "不是 Anthropic 的官方作品，本项目与 Anthropic 没有任何官方关系。",
+            Text(I18n.t("u_f313bc3d") +
+                I18n.t("u_f78f1a37"),
                 fontSize = 11.sp, color = P.text3, lineHeight = 16.sp, modifier = Modifier.padding(horizontal = 6.dp))
             Spacer(Modifier.height(12.dp))
         }
@@ -1738,9 +1763,9 @@ private fun SettingsScreen(vm: MainViewModel, chooseAvatar: () -> Unit, back: ()
             if (secKey == "download") SettingsGroup { DownloadOptionRows(vm) }
             if (secKey == "pan") {
                 LaunchedEffect(Unit) { vm.pan.refreshAccounts() }
-                SettingsGroup("网盘账号") { PanAccountRows(vm) }
-                SettingsGroup("Telegram 账号") { TgAccountRows(vm) }
-                SettingsGroup("网盘下载") { PanSettingRows(vm) }
+                SettingsGroup(I18n.t("u_99f283e8")) { PanAccountRows(vm) }
+                SettingsGroup(I18n.t("u_fb93f4ea")) { TgAccountRows(vm) }
+                SettingsGroup(I18n.t("u_04529eda")) { PanSettingRows(vm) }
             }
             if (secKey == "cloud") SettingsGroup { CloudRows(vm) }
             if (secKey == "background") SettingsGroup { BackgroundRows(vm) }
@@ -1790,29 +1815,29 @@ private fun SettingsScreen(vm: MainViewModel, chooseAvatar: () -> Unit, back: ()
     if (editName) {
         var name by remember { mutableStateOf(vm.nickname) }
         AlertDialog(onDismissRequest = { editName = false }, containerColor = P.surface, shape = RoundedCornerShape(22.dp),
-            title = { Text("首页该怎么称呼你？", color = P.text, fontSize = 18.sp) },
+            title = { Text(I18n.t("u_ce61964f"), color = P.text, fontSize = 18.sp) },
             text = {
                 Column {
-                    Text("显示在首页的问候语里，比如「晚上好，Moyer」。留空就只打招呼。", fontSize = 13.sp, color = P.text3)
+                    Text(I18n.t("u_bd56e3ac"), fontSize = 13.sp, color = P.text3)
                     Spacer(Modifier.height(12.dp))
-                    OutlinedTextField(name, { name = it.take(20) }, singleLine = true, placeholder = { Text("例如：Moyer") },
+                    OutlinedTextField(name, { name = it.take(20) }, singleLine = true, placeholder = { Text(I18n.t("u_8fc92d9e")) },
                         shape = RoundedCornerShape(12.dp))
                 }
             },
-            confirmButton = { TextButton(onClick = { vm.changeNickname(name); editName = false }) { Text("保存", color = P.accent) } },
-            dismissButton = { TextButton(onClick = { editName = false }) { Text("取消", color = P.text2) } })
+            confirmButton = { TextButton(onClick = { vm.changeNickname(name); editName = false }) { Text(I18n.t("action_save"), color = P.accent) } },
+            dismissButton = { TextButton(onClick = { editName = false }) { Text(I18n.t("action_cancel"), color = P.text2) } })
     }
-    if (credits) VdAlert(title = "致谢与开源许可",
-        text = "· yt-dlp：视频解析核心（Unlicense）\n· PanDL 网盘下载器：网盘解析与下载核心（同一作者，Go 编写，已合并进本软件）\n" +
-            "· FFmpeg：音视频处理（电脑版内置，GPL）\n" +
-            "· Media3 / Compose / Coil：安卓界面与视频处理（Apache 2.0）\n" +
-            "· Chaquopy：在安卓上运行 Python\n· Hanken Grotesk、Source Serif 4：界面英文字体，截取拉丁字母后改名 VDSans / VDSerif（SIL Open Font License 1.1）\n" +
-            "· B站、X、YouTube、抖音、快手、百度网盘、夸克网盘、123云盘、Mega 的 logo 是各自的商标，只用来标识对应的分区",
-        confirm = "知道了", onConfirm = { credits = false }, onDismiss = { credits = false })
+    if (credits) VdAlert(title = I18n.t("about_credits"),
+        text = I18n.t("u_c630c26a") +
+            I18n.t("u_9b28029b") +
+            I18n.t("u_9744a486") +
+            I18n.t("u_d8faaf5a") +
+            I18n.t("u_27fca79c"),
+        confirm = I18n.t("action_ok"), onConfirm = { credits = false }, onDismiss = { credits = false })
 }
 
 @Composable
-private fun VdAlert(title: String, text: String, confirm: String, danger: Boolean = false, dismiss: String? = "取消",
+private fun VdAlert(title: String, text: String, confirm: String, danger: Boolean = false, dismiss: String? = I18n.t("action_cancel"),
                     onConfirm: () -> Unit, onDismiss: () -> Unit) {
     AlertDialog(onDismissRequest = onDismiss, containerColor = P.surface, shape = RoundedCornerShape(22.dp),
         title = { Text(title, color = P.text, fontSize = 18.sp) },
@@ -1829,7 +1854,7 @@ private fun CookieManagerDialog(vm: MainViewModel) {
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.importCookies(it) } }
     val login = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         if (it.resultCode == android.app.Activity.RESULT_OK)
-            vm.onSiteLoggedIn(it.data?.getStringExtra(SiteLoginActivity.RESULT_NAME) ?: "网站")
+            vm.onSiteLoggedIn(it.data?.getStringExtra(SiteLoginActivity.RESULT_NAME) ?: I18n.t("u_9155ff65"))
     }
     var other by remember { mutableStateOf("") }
     // 固定列出的几个常用网站 + 登录 / 导入过的其它网站
@@ -1838,44 +1863,44 @@ private fun CookieManagerDialog(vm: MainViewModel) {
         vm.cookieSites.filter { c -> LOGIN_SITES.none { it.key == c.site } }.map { c -> loginSiteFor(c.site) to c }
     AlertDialog(
         onDismissRequest = { vm.showCookieManager = false }, containerColor = P.surface, shape = RoundedCornerShape(22.dp),
-        title = { Text("网站登录信息", color = P.text, fontSize = 18.sp) },
+        title = { Text(I18n.t("bg_site_login"), color = P.text, fontSize = 18.sp) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                if (LocalShowTips.current) Text("有些网站要登录才能下载。点「登录」在 App 里打开网站登录，登录信息加密保存在本机。",
+                if (LocalShowTips.current) Text(I18n.t("u_74143017"),
                     fontSize = 12.sp, color = P.text3, lineHeight = 18.sp, modifier = Modifier.padding(bottom = 6.dp))
                 rows.forEach { (site, s) ->
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 2.dp)) {
                         Column(Modifier.weight(1f)) {
                             Text(site?.name ?: s?.name ?: "", fontSize = 15.sp, color = P.text)
-                            Text(if (s == null) "未登录" else (if (s.ageDays > 0) "${s.ageDays} 天前保存" else "今天保存") +
-                                if (s.expired) " · 已过期" else "", fontSize = 12.sp, color = if (s?.expired == true) P.warn else P.text3)
+                            Text(if (s == null) I18n.t("bg_site_not_logged") else (if (s.ageDays > 0) I18n.t("u_469fc93d", s.ageDays) else I18n.t("u_d0042ad4")) +
+                                if (s.expired) I18n.t("u_a2288d3b") else "", fontSize = 12.sp, color = if (s?.expired == true) P.warn else P.text3)
                         }
                         if (site != null && site.key != "youtube.com") TextButton(onClick = { login.launch(SiteLoginActivity.intent(ctx, site)) }) {
-                            Text(if (s == null) "登录" else "重新登录", color = P.accent)
+                            Text(if (s == null) I18n.t("action_login") else I18n.t("action_relogin"), color = P.accent)
                         }
-                        if (s != null) TextButton(onClick = { vm.clearCookies(s) }) { Text("清除", color = P.err) }
+                        if (s != null) TextButton(onClick = { vm.clearCookies(s) }) { Text(I18n.t("u_7b15e5e8"), color = P.err) }
                     }
                 }
                 Spacer(Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(other, { other = it }, singleLine = true, shape = RoundedCornerShape(12.dp),
-                        placeholder = { Text("其它网址", fontSize = 14.sp) }, modifier = Modifier.weight(1f))
+                        placeholder = { Text(I18n.t("u_bca2c585"), fontSize = 14.sp) }, modifier = Modifier.weight(1f))
                     TextButton(onClick = {
                         val site = loginSiteFor(other)
-                        if (site == null) vm.toast("请填要登录的网站网址，例如 www.example.com")
+                        if (site == null) vm.toast(I18n.t("u_ec249b64"))
                         else { other = ""; login.launch(SiteLoginActivity.intent(ctx, site)) }
-                    }) { Text("登录", color = P.accent) }
+                    }) { Text(I18n.t("action_login"), color = P.accent) }
                 }
-                Text("YouTube 不能在 App 里登录（谷歌不允许），需要的话在电脑浏览器里导出 cookies.txt 再「导入」。",
+                Text(I18n.t("u_e0c3431f"),
                     fontSize = 12.sp, color = P.text3, lineHeight = 18.sp, modifier = Modifier.padding(top = 10.dp))
             }
         },
-        confirmButton = { TextButton(onClick = { vm.showCookieManager = false }) { Text("关闭", color = P.text2) } },
+        confirmButton = { TextButton(onClick = { vm.showCookieManager = false }) { Text(I18n.t("action_close"), color = P.text2) } },
         dismissButton = {
             Row {
-                TextButton(onClick = { vm.showCookieManager = false; vm.showCookieHelp = true }) { Text("导入说明", color = P.text2) }
+                TextButton(onClick = { vm.showCookieManager = false; vm.showCookieHelp = true }) { Text(I18n.t("u_1ddb3545"), color = P.text2) }
                 TextButton(onClick = { pick.launch(arrayOf("text/plain", "text/*", "application/octet-stream", "*/*")) }) {
-                    Text("导入 cookies.txt", color = P.text2)
+                    Text(I18n.t("u_7f9bb5c9"), color = P.text2)
                 }
             }
         },
@@ -1889,32 +1914,32 @@ private fun CookieHelpDialog(vm: MainViewModel) {
     }
     AlertDialog(
         onDismissRequest = { vm.showCookieHelp = false }, containerColor = P.surface, shape = RoundedCornerShape(22.dp),
-        title = { Text("导入网站登录信息", color = P.text, fontSize = 18.sp) },
+        title = { Text(I18n.t("u_050b00f5"), color = P.text, fontSize = 18.sp) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text("YouTube 不允许在 App 里登录（有时还会拦截 VPN 节点要求「人机验证」），个别网站在 App 里登录不上。" +
-                    "这时可以借电脑浏览器导出登录信息：", fontSize = 14.sp, color = P.text2, lineHeight = 21.sp)
+                Text(I18n.t("u_4f4131f3") +
+                    I18n.t("u_fb24f5d3"), fontSize = 14.sp, color = P.text2, lineHeight = 21.sp)
                 Spacer(Modifier.height(8.dp))
                 listOf(
-                    "电脑浏览器（Chrome / Edge / Firefox）安装扩展「Get cookies.txt LOCALLY」",
-                    "在浏览器里登录这个网站（YouTube 建议用小号、在无痕窗口里登录），打开网站首页",
-                    "点扩展图标 → Export，得到类似 www.tiktok.com_cookies.txt 的文件",
-                    "YouTube：导出后关掉无痕窗口（继续用它浏览会让导出的登录信息失效）",
-                    "把文件传到手机（微信 / QQ 文件传输都行），点下面的「导入」选中它；也可以在文件管理器里把它「分享」给本应用",
+                    I18n.t("u_33464631"),
+                    I18n.t("u_8267d494"),
+                    I18n.t("u_71477762"),
+                    I18n.t("u_c5f07046"),
+                    I18n.t("u_c1284781"),
                 ).forEachIndexed { i, t ->
                     Text("${i + 1}. $t", fontSize = 14.sp, color = P.text2, lineHeight = 21.sp, modifier = Modifier.padding(vertical = 2.dp))
                 }
                 Spacer(Modifier.height(8.dp))
-                Text("登录信息加密保存在本机这个 App 里，每个网站单独保存，可以随时在「网站登录信息」里清除。" +
-                    "TikTok、X 等可以直接在「网站登录信息」里点「登录」；B站 在设置页顶部扫码登录。", fontSize = 12.sp, color = P.text3, lineHeight = 18.sp)
+                Text(I18n.t("u_90e99d2f") +
+                    I18n.t("u_aa565996"), fontSize = 12.sp, color = P.text3, lineHeight = 18.sp)
             }
         },
         confirmButton = {
             TextButton(onClick = { pick.launch(arrayOf("text/plain", "text/*", "application/octet-stream", "*/*")) }) {
-                Text("导入", color = P.accent)
+                Text(I18n.t("action_import"), color = P.accent)
             }
         },
-        dismissButton = { TextButton(onClick = { vm.showCookieHelp = false }) { Text("关闭", color = P.text2) } },
+        dismissButton = { TextButton(onClick = { vm.showCookieHelp = false }) { Text(I18n.t("action_close"), color = P.text2) } },
     )
 }
 
@@ -1929,7 +1954,7 @@ private fun requestUnrestricted(ctx: Context, vm: MainViewModel) {
             Uri.parse("package:${ctx.packageName}")))
     }.recoverCatching {
         ctx.startActivity(Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-    }.onFailure { vm.toast("请在 设置 → 电池 → 应用耗电管理 里允许本应用后台运行") }
+    }.onFailure { vm.toast(I18n.t("u_17ec6ecd")) }
 }
 
 /** 设置 → 解析内核：版本、在线更新、自动更新、恢复内置版本 */
@@ -1937,33 +1962,33 @@ private fun requestUnrestricted(ctx: Context, vm: MainViewModel) {
 private fun CoreRows(vm: MainViewModel) {
     val ctx = LocalContext.current
     val info = vm.coreInfo
-    val ver = info?.version ?: "加载中"
-    SettingsRow(LineIcons.Refresh, "yt-dlp $ver" + if (info?.active == true) "（已在线更新）" else "",
-        vm.coreStatus.ifEmpty { "网站改版导致解析失败时，更新内核通常就能恢复，不用等新的 App" },
+    val ver = info?.version ?: I18n.t("u_ce56f617")
+    SettingsRow(LineIcons.Refresh, "yt-dlp $ver" + if (info?.active == true) I18n.t("u_fcc35963") else "",
+        vm.coreStatus.ifEmpty { I18n.t("u_f68760fd") },
         subtitleColor = if (vm.coreStatus.startsWith("更新失败")) P.err else null,
         onClick = if (vm.coreBusy) null else ({ vm.updateCore() })) {
         if (vm.coreBusy) CircularProgressIndicator(progress = { vm.coreProgress }, modifier = Modifier.size(18.dp),
             strokeWidth = 2.dp, color = P.accent)
-        else Text("检查更新", fontSize = 13.sp, color = P.accent)
+        else Text(I18n.t("action_check_update"), fontSize = 13.sp, color = P.accent)
     }
     if (vm.corePending) {
-        SettingsRow(null, "重启 App", if (vm.canRestart) (if (info?.downloaded.isNullOrEmpty()) "恢复为内置版本，重启后生效" else "新内核 ${info?.downloaded} 已下载，重启后生效") else "有下载正在进行，下载完再重启",
+        SettingsRow(null, I18n.t("u_781aa942"), if (vm.canRestart) (if (info?.downloaded.isNullOrEmpty()) I18n.t("u_38209259") else I18n.t("u_fb21884f", info?.downloaded)) else I18n.t("u_2e400906"),
             onClick = if (vm.canRestart) ({ restartApp(ctx) }) else null) {
-            Text("立即重启", fontSize = 13.sp, color = if (vm.canRestart) P.accent else P.text3)
+            Text(I18n.t("action_restart_now"), fontSize = 13.sp, color = if (vm.canRestart) P.accent else P.text3)
         }
     }
     val canReset = info != null && info.downloaded.isNotEmpty()
-    SettingsRow(null, "更新通道", "预览版每天更新，网站改版后修得最快，偶尔会有新问题；一般用稳定版就够了", subtitleIsTip = true) {
-        Choice(listOf("stable" to "稳定版", "nightly" to "预览版"), vm.coreChannel) { vm.changeCoreChannel(it) }
+    SettingsRow(null, I18n.t("core_channel"), I18n.t("u_1f027cd5"), subtitleIsTip = true) {
+        Choice(listOf("stable" to I18n.t("core_stable"), "nightly" to I18n.t("core_nightly")), vm.coreChannel) { vm.changeCoreChannel(it) }
     }
-    SettingsRow(null, "自动更新内核", "连着 Wi-Fi 时每天检查一次；有新版就自动下载，下次打开 App 时用上。" +
-            "解析失败、看起来像是内核过期时也会马上检查一次", subtitleIsTip = true, divider = canReset) {
+    SettingsRow(null, I18n.t("core_auto"), I18n.t("u_1392e825") +
+            I18n.t("u_f1ab1847"), subtitleIsTip = true, divider = canReset) {
         Switch(vm.autoCoreUpdate, { vm.changeAutoCoreUpdate(it) })
     }
     if (canReset) {
-        SettingsRow(null, "恢复为内置版本", "更新后反而解析不了时用，回到 App 自带的 ${info?.bundled}", subtitleIsTip = true, divider = false,
+        SettingsRow(null, I18n.t("core_reset"), I18n.t("u_0621d33b", info?.bundled), subtitleIsTip = true, divider = false,
             onClick = { vm.resetCore() }) {
-            Text("恢复", fontSize = 13.sp, color = P.text2)
+            Text(I18n.t("action_restore"), fontSize = 13.sp, color = P.text2)
         }
     }
 }
@@ -2001,7 +2026,7 @@ private fun richText(text: String): androidx.compose.ui.text.AnnotatedString = a
 /** 「2026-11-10T08:00:00Z」→「11 月 10 日」（按手机的时区） */
 private fun fmtPublished(iso: String): String = runCatching {
     val t = java.time.Instant.parse(iso).atZone(java.time.ZoneId.systemDefault())
-    "${t.monthValue} 月 ${t.dayOfMonth} 日"
+    I18n.t("u_214e4222", t.monthValue, t.dayOfMonth)
 }.getOrDefault("")
 
 /**
@@ -2024,9 +2049,9 @@ private fun AppUpdateDialog(vm: MainViewModel) {
                     Spark(34.dp)
                     Spacer(Modifier.width(14.dp))
                     Column {
-                        Text("链接解析下载器 ${rel.version}", fontFamily = Serif, fontSize = 21.sp, color = P.text)
-                        Text(listOf("当前 ${vm.appVersion}", fmtPublished(rel.published).let { if (it.isEmpty()) "" else "发布于 $it" },
-                            if (rel.size > 0) "安装包 ${fmtSize(rel.size)}" else "").filter { it.isNotEmpty() }.joinToString(" · "),
+                        Text(I18n.t("u_3c49d3e4", rel.version), fontFamily = Serif, fontSize = 21.sp, color = P.text)
+                        Text(listOf(I18n.t("u_d277747a", vm.appVersion), fmtPublished(rel.published).let { if (it.isEmpty()) "" else I18n.t("u_deaed3ce", it) },
+                            if (rel.size > 0) I18n.t("u_148068b6", fmtSize(rel.size)) else "").filter { it.isNotEmpty() }.joinToString(" · "),
                             fontSize = 12.sp, color = P.text3)
                     }
                 }
@@ -2034,7 +2059,7 @@ private fun AppUpdateDialog(vm: MainViewModel) {
                 Box(Modifier.fillMaxWidth().height(1.dp).background(P.border))
                 Column(Modifier.weight(1f, fill = false).heightIn(max = 420.dp).verticalScroll(rememberScrollState())
                     .padding(vertical = 12.dp)) {
-                    if (rel.sections.isEmpty()) Text("这个版本没有写更新内容，可以到 GitHub 查看完整说明。", fontSize = 14.sp, color = P.text3)
+                    if (rel.sections.isEmpty()) Text(I18n.t("u_353a5375"), fontSize = 14.sp, color = P.text3)
                     rel.sections.forEachIndexed { i, (title, items) ->
                         if (title.isNotEmpty()) Text(title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = P.text,
                             modifier = Modifier.padding(top = if (i == 0) 0.dp else 12.dp, bottom = 4.dp))
@@ -2045,16 +2070,16 @@ private fun AppUpdateDialog(vm: MainViewModel) {
                             }
                         }
                     }
-                    Text("在 GitHub 查看完整说明", fontSize = 13.sp, color = P.accent,
+                    Text(I18n.t("u_a691e52b"), fontSize = 13.sp, color = P.accent,
                         modifier = Modifier.padding(top = 12.dp).clickable { openWeb(ctx, rel.page) })
                 }
                 Box(Modifier.fillMaxWidth().height(1.dp).background(P.border))
                 Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { vm.skipAppVersion() }) { Text("跳过此版本", color = P.text3, fontSize = 13.sp) }
+                    TextButton(onClick = { vm.skipAppVersion() }) { Text(I18n.t("dlg_skip_version"), color = P.text3, fontSize = 13.sp) }
                     Spacer(Modifier.weight(1f))
-                    TextButton(onClick = { vm.showAppUpdate = false }) { Text("以后再说", color = P.text2) }
+                    TextButton(onClick = { vm.showAppUpdate = false }) { Text(I18n.t("action_later"), color = P.text2) }
                     Spacer(Modifier.width(4.dp))
-                    PrimaryButton("下载", icon = LineIcons.Download) {
+                    PrimaryButton(I18n.t("set_cat_download"), icon = LineIcons.Download) {
                         vm.showAppUpdate = false
                         openWeb(ctx, rel.download.ifEmpty { rel.page })       // 用浏览器下载安装包，不另外申请「安装应用」权限
                     }
@@ -2067,9 +2092,9 @@ private fun AppUpdateDialog(vm: MainViewModel) {
 @Composable
 private fun BatteryDialog(vm: MainViewModel) {
     val ctx = LocalContext.current
-    VdAlert(title = "让后台下载不被限速？",
-        text = "很多手机锁屏后会限制后台 App 的网速，下载会变得很慢。\n\n点「去开启」，在弹出的窗口里选「允许」即可。之后也可以在「设置」里开启。",
-        confirm = "去开启", dismiss = "以后再说", onConfirm = { vm.askBattery = false; requestUnrestricted(ctx, vm) },
+    VdAlert(title = I18n.t("dlg_battery_title"),
+        text = I18n.t("u_2b122926"),
+        confirm = I18n.t("action_enable"), dismiss = I18n.t("action_later"), onConfirm = { vm.askBattery = false; requestUnrestricted(ctx, vm) },
         onDismiss = { vm.askBattery = false })
 }
 
@@ -2083,9 +2108,9 @@ private fun CoverDialog(item: VideoItem, vm: MainViewModel) {
                 AsyncImage(item.thumbnail, "封面", contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp).clip(RoundedCornerShape(12.dp)))
                 Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("保存原图到相册（JPG）", fontSize = 12.sp, color = P.text3, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { vm.coverItem = null }) { Text("关闭", color = P.text2) }
-                    PrimaryButton("保存封面", icon = LineIcons.Download) { vm.saveCoverNow(item); vm.coverItem = null }
+                    Text(I18n.t("dlg_cover_hint"), fontSize = 12.sp, color = P.text3, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { vm.coverItem = null }) { Text(I18n.t("action_close"), color = P.text2) }
+                    PrimaryButton(I18n.t("dlg_cover_save"), icon = LineIcons.Download) { vm.saveCoverNow(item); vm.coverItem = null }
                 }
             }
         }
@@ -2097,15 +2122,15 @@ private fun DuplicateDialog(item: VideoItem, hit: HistoryHit, vm: MainViewModel)
     val ctx = LocalContext.current
     AlertDialog(
         onDismissRequest = { vm.duplicate = null }, containerColor = P.surface, shape = RoundedCornerShape(22.dp),
-        title = { Text("已经下载过了", color = P.text, fontSize = 18.sp) },
-        text = { Text("「${item.title}」的「${hit.quality}」在 ${fmtTime(hit.ts)} 下载过，还要再下载一次吗？", color = P.text2, fontSize = 14.sp) },
+        title = { Text(I18n.t("dlg_dup_title"), color = P.text, fontSize = 18.sp) },
+        text = { Text(I18n.t("u_8bcfdeda", item.title, hit.quality, fmtTime(hit.ts)), color = P.text2, fontSize = 14.sp) },
         confirmButton = {
-            TextButton(onClick = { vm.duplicate = null; vm.startDownload(item); vm.toast("✓ 已加入下载") }) { Text("重新下载", color = P.accent) }
+            TextButton(onClick = { vm.duplicate = null; vm.startDownload(item); vm.toast(I18n.t("u_4fdcff6b")) }) { Text(I18n.t("dlg_dup_redownload"), color = P.accent) }
         },
         dismissButton = {
             Row {
-                TextButton(onClick = { vm.duplicate = null }) { Text("取消", color = P.text2) }
-                TextButton(onClick = { vm.duplicate = null; openUri(ctx, Uri.parse(hit.uri), "video/*", vm) }) { Text("打开已有文件", color = P.text) }
+                TextButton(onClick = { vm.duplicate = null }) { Text(I18n.t("action_cancel"), color = P.text2) }
+                TextButton(onClick = { vm.duplicate = null; openUri(ctx, Uri.parse(hit.uri), "video/*", vm) }) { Text(I18n.t("dlg_dup_open"), color = P.text) }
             }
         },
     )
@@ -2131,8 +2156,8 @@ private fun EpisodeDialog(sheet: EpisodeSheet, vm: MainViewModel) {
 
     Dialog(onDismissRequest = { vm.episodeSheet = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(Modifier.fillMaxSize().background(P.bg).systemBarsPadding().padding(horizontal = 14.dp)) {
-            TopBar("选集", { vm.episodeSheet = null })
-            Text("${sheet.kind}：${sheet.title.ifEmpty { "未命名" }}" + if (sheet.sources.size <= 1) "（共 ${episodes.size} 个）" else "",
+            TopBar(I18n.t("card_select_episodes"), { vm.episodeSheet = null })
+            Text("${sheet.kind}：${sheet.title.ifEmpty { "未命名" }}" + if (sheet.sources.size <= 1) I18n.t("u_6369b96a", episodes.size) else "",
                 fontSize = 13.sp, color = P.text3, maxLines = 2, modifier = Modifier.padding(horizontal = 6.dp))
             if (sheet.sources.size > 1) Box(Modifier.padding(top = 10.dp)) {
                 val cur = sheet.sources.firstOrNull { it.key == sheet.source }
@@ -2141,7 +2166,7 @@ private fun EpisodeDialog(sheet: EpisodeSheet, vm: MainViewModel) {
                     .padding(horizontal = 12.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
                     LIcon(LineIcons.List, P.text3, 18.dp)
                     Spacer(Modifier.width(10.dp))
-                    Text(if (sheet.switching) "正在读取…" else (cur?.label ?: "选择列表") + "（${episodes.size} 个）",
+                    Text(if (sheet.switching) I18n.t("u_fcabadb2") else (cur?.label ?: I18n.t("u_b93ef608")) + I18n.t("u_8306f8dd", episodes.size),
                         fontSize = 15.sp, color = P.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     LIcon(LineIcons.ChevronDown, P.text3, 18.dp)
                 }
@@ -2161,15 +2186,15 @@ private fun EpisodeDialog(sheet: EpisodeSheet, vm: MainViewModel) {
                 Spacer(Modifier.width(10.dp))
                 BasicTextField(search, { search = it }, singleLine = true, textStyle = TextStyle(fontFamily = Sans, fontSize = 15.sp, color = P.text),
                     cursorBrush = SolidColor(P.accent), modifier = Modifier.weight(1f),
-                    decorationBox = { inner -> Box { if (search.isEmpty()) Text("搜索标题…", color = P.text4, fontSize = 15.sp); inner() } })
+                    decorationBox = { inner -> Box { if (search.isEmpty()) Text(I18n.t("dlg_ep_search"), color = P.text4, fontSize = 15.sp); inner() } })
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                SmallChip("全选") { visible.forEach { if (ok(it)) set(it, true) } }
-                SmallChip("全不选") { picked.clear() }
-                SmallChip("反选") { visible.forEach { if (ok(it)) set(it, it.url !in picked) } }
-                if (sheet.current >= 0) SmallChip("当前之后") { episodes.forEach { if (ok(it)) set(it, it.index > sheet.current) } }
+                SmallChip(I18n.t("dlg_ep_all")) { visible.forEach { if (ok(it)) set(it, true) } }
+                SmallChip(I18n.t("dlg_ep_none")) { picked.clear() }
+                SmallChip(I18n.t("dlg_ep_invert")) { visible.forEach { if (ok(it)) set(it, it.url !in picked) } }
+                if (sheet.current >= 0) SmallChip(I18n.t("dlg_ep_after")) { episodes.forEach { if (ok(it)) set(it, it.index > sheet.current) } }
                 Spacer(Modifier.weight(1f))
-                Text("已选 $count", fontSize = 12.sp, color = P.text3)
+                Text(I18n.t("dlg_ep_selected", count), fontSize = 12.sp, color = P.text3)
             }
             LazyColumn(Modifier.weight(1f).padding(vertical = 6.dp), state = listState) {
                 items(visible, key = { "${sheet.source}:${it.index}" }) { e ->
@@ -2184,8 +2209,8 @@ private fun EpisodeDialog(sheet: EpisodeSheet, vm: MainViewModel) {
                             Text("${e.index + 1}. ${e.title}", fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
                                 color = if (have || e.invalid) P.text3 else P.text)
                             val meta = listOfNotNull(fmtDuration(e.duration).ifEmpty { null },
-                                if (e.index == sheet.current) "▶ 当前" else null, if (e.url in known) "已在列表里" else null,
-                                if (e.invalid) "已失效" else null)
+                                if (e.index == sheet.current) I18n.t("u_379c8483") else null, if (e.url in known) I18n.t("u_2f527854") else null,
+                                if (e.invalid) I18n.t("u_a0934574") else null)
                             if (meta.isNotEmpty()) Text(meta.joinToString(" · "), fontSize = 12.sp, color = P.text3)
                         }
                     }
@@ -2193,11 +2218,11 @@ private fun EpisodeDialog(sheet: EpisodeSheet, vm: MainViewModel) {
             }
             CardBox(Modifier.padding(bottom = 10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("解析完自动下载", fontSize = 15.sp, color = P.text, modifier = Modifier.weight(1f))
+                    Text(I18n.t("dlg_ep_auto_dl"), fontSize = 15.sp, color = P.text, modifier = Modifier.weight(1f))
                     Switch(checked = autoDl, onCheckedChange = { autoDl = it })
                 }
                 if (autoDl) Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    listOf(0 to "最高", 1080 to "1080p", 720 to "720p", 480 to "480p").forEach { (v, name) ->
+                    listOf(0 to I18n.t("dlg_ep_best"), 1080 to "1080p", 720 to "720p", 480 to "480p").forEach { (v, name) ->
                         Text(name, fontSize = 13.sp, color = if (res == v) P.accent else P.text2,
                             modifier = Modifier.clip(CircleShape)
                                 .background(if (res == v) P.tintAccent else Color.Transparent)
@@ -2206,7 +2231,7 @@ private fun EpisodeDialog(sheet: EpisodeSheet, vm: MainViewModel) {
                     }
                 }
                 Spacer(Modifier.height(10.dp))
-                PrimaryButton(if (count > 0) "加入解析（$count）" else "请勾选要下载的视频", Modifier.fillMaxWidth(), enabled = count > 0) {
+                PrimaryButton(if (count > 0) I18n.t("dlg_ep_add", count) else I18n.t("dlg_ep_pick_hint"), Modifier.fillMaxWidth(), enabled = count > 0) {
                     vm.addEpisodes(picked.values.toList(), autoDl, res)
                 }
             }
