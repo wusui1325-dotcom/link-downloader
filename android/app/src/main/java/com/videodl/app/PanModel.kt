@@ -156,10 +156,10 @@ class PanModel(private val vm: MainViewModel, private val app: Application) {
         PanEngine.onAddProgress = { p ->
             val sid = p.optString("sessionId")
             shares.firstOrNull { it.adding && it.session == sid }?.let {
-                it.addNote = "正在读取文件夹：已读 ${p.optInt("folders")} 个，找到 ${p.optInt("filesI18n.t("u_2b99a322")
+                it.addNote = "${I18n.t("state_parsing")} ${p.optInt("folders")} / ${p.optInt("files")}"
             }
             shares.firstOrNull { it.treeLoading && it.session == sid }?.let {      // 搜索时读取全部文件夹
-                it.treeNote = "正在读取文件夹：已读 ${p.optInt("foldersI18n.t("u_a9767040")
+                it.treeNote = "${I18n.t("state_parsing")} ${p.optInt("folders")}"
             }
         }
         PanEngine.onListProgress = { onListProgress(it) }
@@ -382,7 +382,7 @@ class PanModel(private val vm: MainViewModel, private val app: Application) {
                 fill(s.roots, res.optJSONObject("dirs") ?: JSONObject())
                 s.treeNote = when {
                     res.optBoolean("truncated") -> I18n.t("u_f19c9ed7")
-                    res.optInt("failed") > 0 -> "${res.optInt("failedI18n.t("u_d9e14e75")
+                    res.optInt("failed") > 0 -> "${res.optInt("failed")} " + I18n.t("state_failed")
                     else -> ""
                 }
                 if (s.q.isNotEmpty()) openHits(s)

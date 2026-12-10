@@ -312,12 +312,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val pending = ok && r.optBoolean("pending")
                 coreStatus = when {
                     !ok -> if (manual) I18n.t("u_f1a69dff") + r.optString("error") else ""       // 自动更新失败不打扰
-                    pending -> "已下载 ${r.optString("newI18n.t("u_6a0235f7")
+                    pending -> "${r.optString("new")} " + I18n.t("u_5db25bea")
                     manual -> "已经是最新版本（${r.optString("new")}）"
                     else -> ""
                 }
                 if (pending) toast(if (manual) I18n.t("u_5db25bea")
-                                   else "解析内核已自动更新到 ${r.optString("newI18n.t("u_298c855c"))
+                                   else "yt-dlp ${r.optString("new")} " + I18n.t("u_5db25bea"))
                 else if (manual && !ok) toast(I18n.t("u_1f596e1b"))
             }
         }
@@ -754,7 +754,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 // 之前失败的链接（可能就是因为没登录）：自动重新解析
                 val failed = items.filter { it.state == "error" }
                 failed.forEach { parse(it) }
-                toast("✓ 已导入 ${names.joinToString("、I18n.t("u_bce63ed2") +
+                toast("✓ ${names.joinToString(", ")} " +
                     if (failed.isNotEmpty()) I18n.t("u_d28ca19b", failed.size) else "")
             }
         }
@@ -1390,7 +1390,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             moveParse?.let { PyBridge.parseMove(it.id, id) }
             afterChange()
             withContext(Dispatchers.Main) {
-                toast("✓ 已新建${if (kind == "pan") "网盘" else "视频I18n.t("u_7a8b7a38", name.trim()) + if (moveIn != null || moveParse != null) I18n.t("u_5e4a7cce") else "")
+                toast("✓ ${name.trim()}" + if (moveIn != null || moveParse != null) I18n.t("u_5e4a7cce") else "")
             }
         }
     }

@@ -845,7 +845,7 @@ private fun BackgroundRows(vm: MainViewModel) {
     val expired = sites.filter { it.expired }
     SettingsRow(LineIcons.Globe, I18n.t("bg_site_login"), when {
         sites.isEmpty() -> I18n.t("bg_site_not_logged") + if (LocalShowTips.current) I18n.t("u_010e5dd2") else ""
-        expired.isNotEmpty() -> "已登录 ${sites.joinToString("、") { it.name }}（${expired.joinToString("、I18n.t("u_f615b3d2")
+        expired.isNotEmpty() -> "${sites.joinToString(", ") { it.name }} (${expired.joinToString(", ") { it.name }}) " + I18n.t("bg_site_not_logged")
         else -> "已登录：${sites.joinToString("、") { it.name }}"
     }, subtitleColor = if (sites.isNotEmpty() && expired.isEmpty()) P.ok else null, divider = false,
         onClick = { vm.showCookieManager = true }) {
@@ -1239,7 +1239,7 @@ private fun HistoryScreen(vm: MainViewModel, back: () -> Unit, goHome: () -> Uni
                     section?.kind == "video" -> I18n.t("u_58f1a6a8", section.count) + if (section.builtin) I18n.t("u_997fe6f0", section.name) else ""
                     section != null -> I18n.t("u_e1b8a221", section.count) + if (section.builtin) I18n.t("u_cc4f01d3", section.name) else ""
                     downloads -> I18n.t("u_6d44b688", vm.history.size)
-                    else -> "共 ${vm.parses.size} 条${mapOf("video" to "视频", "pan" to "网盘分享")[kind] ?: "I18n.t("u_04294fd9")
+                    else -> I18n.t("u_6d44b688", vm.parses.size)
                 }, fontSize = 12.sp, color = P.text3, modifier = Modifier.padding(start = 22.dp, top = 4.dp, bottom = 4.dp))
             }
             if (downloads) {
@@ -1259,7 +1259,7 @@ private fun HistoryScreen(vm: MainViewModel, back: () -> Unit, goHome: () -> Uni
         }
     }
     if (confirmClear) VdAlert(
-        title = if (downloads) I18n.t("history_clear_dl_title") else "清空${mapOf("video" to "视频的", "pan" to "网盘分享的")[kind] ?: "全部I18n.t("u_84014ac6"),
+        title = if (downloads) I18n.t("history_clear_dl_title") else I18n.t("history_clear_parse_title"),
         text = if (downloads) I18n.t("history_clear_dl_msg") else I18n.t("history_clear_parse_msg"),
         confirm = I18n.t("action_clear"), danger = true, onConfirm = { confirmClear = false; vm.clearHistory() }, onDismiss = { confirmClear = false })
 }

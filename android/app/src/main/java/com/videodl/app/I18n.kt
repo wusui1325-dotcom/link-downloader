@@ -105,11 +105,11 @@ object I18n {
         return if (meta != null) "${meta.native} · ${meta.english}" else code
     }
 
-    fun t(key: String, vararg args: Any): String {
+    fun t(key: String, vararg args: Any?): String {
         @Suppress("UNUSED_VARIABLE") val rev = revision // subscribe Composables to live language changes
         var text = currentMap[key] ?: fallbackEn[key] ?: key
         args.forEachIndexed { idx, arg ->
-            text = text.replace("{$idx}", arg.toString())
+            text = text.replace("{$idx}", arg?.toString() ?: "")
         }
         return text
     }

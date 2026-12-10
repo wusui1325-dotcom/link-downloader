@@ -124,7 +124,7 @@ class CommentJob(val url: String, val title: String, val count: Int) {
         if (stage in setOf("sub", "media", "export") && subTarget > 0) parts += I18n.t("u_88da131c", sub, subTarget)
         if (stage in setOf("media", "export") && mediaTotal > 0) parts += I18n.t("u_aab3ba41", media, mediaTotal)
         if (stage == "export") parts += I18n.t("u_db899f8b")
-        if (d.optInt("wait") > 0) parts += "$pf 说太频繁了，等 ${d.optInt("waitI18n.t("u_5a52be21")
+        if (d.optInt("wait") > 0) parts += "$pf: wait ${d.optInt("wait")}s"
         status = parts.joinToString(" · ").ifEmpty { I18n.t("u_95cca8c6") }
         val mainGoal = (if (mainTarget > 0) mainTarget.toFloat() else mainTotal * 0.35f).coerceAtLeast(1f)
         frac = when (stage) {
@@ -189,7 +189,7 @@ fun saveCommentFiles(ctx: Context, r: JSONObject): CommentResult {
         if (f.isFile) runCatching { Storage.saveToDownloads(ctx, f, f.name, Storage.mimeOf(f.extension), I18n.t("u_ecb66d7f", sub)) }
     }
     val nPics = r.optInt("n_pics")
-    var summary = "主评论 ${r.optInt("n_main")} 条、楼中楼 ${r.optInt("n_subI18n.t("u_a95d32e4") + if (nPics > 0) I18n.t("u_0d411e1d", nPics) else ""
+    var summary = "${r.optInt("n_main")} + ${r.optInt("n_sub")}" + if (nPics > 0) I18n.t("u_0d411e1d", nPics) else ""
     r.optString("stopped").takeIf { it.isNotEmpty() }?.let { summary = I18n.t("u_1e14e354", it, summary) }
     val notes = r.optJSONArray("notes")?.let { a -> List(a.length()) { a.getString(it) } } ?: emptyList()
     return CommentResult(r.optString("title"), folder, html, xlsx, csv, summary, notes)
